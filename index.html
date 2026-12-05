@@ -323,6 +323,9 @@ const TABS = {
   'Lak': [
     { n:'Stříbrná', c:'#9ea3a8' }, { n:'Červená', c:'#b3000f' }, { n:'Černá', c:'#0d0d0f' }, { n:'Bílá', c:'#e9e9e6' },
     { n:'Modrá', c:'#1d3557' }, { n:'Zelená', c:'#3c5a3f' }, { n:'Žlutá', c:'#e0b100' }, { n:'Původní', c:'#5d6a70', orig:true },
+    // barvy z karet variant 911 Carrera
+    { n:'Modrá Carrera', c:'#1b4f9c' }, { n:'Bílá Carrera T', c:'#ececea' }, { n:'Stříbrná Carrera S', c:'#c3c6c9' },
+    { n:'Mátová Carrera 4S', c:'#a7b8b1' }, { n:'Grafitová GTS', c:'#4a4c50' }, { n:'Karmínová 4 GTS', c:'#b3122b' },
   ].map(s => ({ ...s, go: () => s.orig ? restore(G.paint) : tweenColor(G.paint, s.c) })),
   'Třmeny': [
     { n:'Žlutá', c:'#dba000', orig:true }, { n:'Červená', c:'#c3001a' }, { n:'Černá', c:'#141414' }, { n:'Stříbrná', c:'#b8b8b8' }, { n:'Zelená', c:'#4caf50' },
