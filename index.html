@@ -93,7 +93,7 @@
   <section class="right"><div class="copy reveal"><h2>Keramické<br><em>brzdy</em></h2><p>Třmeny teď svítí. Jejich barvu změníš dole v záložce Třmeny.</p></div></section>
   <section><div class="copy reveal"><div class="stat">650<small>PS</small></div><p>3,7litrový šestiválec boxer se dvěma turbodmychadly. 800 Nm.</p></div></section>
   <section class="right"><div class="copy reveal"><h2>Pohled<br><em>dovnitř</em></h2><p>Kůže a alcantara. Barvu interiéru i tónování skel změníš v panelu dole.</p></div></section>
-  <section class="right bottom"><div class="copy reveal"><h2>Tvoje<br><em>911</em></h2><p>Lak, třmeny, kola, interiér, skla, pozadí. Zkus „Noc + světla“ a „Rozložit kola“.</p></div></section>
+  <section class="right bottom"><div class="copy reveal"><h2>Tvoje<br><em>911</em></h2><p>Lak, třmeny, kola, interiér, skla, pozadí. Zkus „Světla“, „Jízda“, „Zvuk motoru“ a podrž „Plyn“.</p></div></section>
 </main>
 
 <footer>
@@ -209,6 +209,7 @@ new GLTFLoader().load('porsche.glb', (gltf) => {
 
   setupGroups();
   setupWheels();
+  setupGlows();
   setupSpots();
   setupConfig();
   setupScroll();
@@ -236,7 +237,7 @@ function setupGroups() {
   G.rim      = mats('PorschePorsche_911TurboS992_2021_Wheel01ARegionA1');
   G.interior = mats('leather_int_1', 'INT_Normal_L', 'Int_til', /Interior_a_Coloured_1_Hard_Tex/, /Interior_a_StitchesZones/);
   G.glass    = mats('glass');
-  G.front    = mats('Light_T', 'Lignt_In', /LightFront_a_GlassInnerPattern/);
+  G.front    = mats('Light_T', /LightFront_a_GlassInnerPattern/);
   G.rear     = mats('Rlight_map', /LightRear_a_PatternANoAlpha/, 'Porschehood_light', 'red_glass');
   G.caliper.forEach(m => { m.emissive.set(0xff1a1a); m.emissiveIntensity = 0; });
 }
@@ -308,11 +309,15 @@ function renderSwatches() {
 }
 
 // Přepínače
-const T = { matte:false, night:false, explode:false, spots:false, spin:false };
+const T = { matte:false, night:false, lights:false, drive:false, sound:false, explode:false, spots:false, spin:false };
 const TOGGLES = [
   { k:'matte',   n:'Matný lak',      go:(on) => G.paint.forEach(m => { const o = m.userData.orig;
       gsap.to(m, { roughness:on ? .62 : o.roughness, metalness:on ? .15 : o.metalness, duration:.8 }); }) },
-  { k:'night',   n:'Noc + světla',   go:(on) => setNight(on) },
+  { k:'lights',  n:'Světla',         go:() => updateLamps() },
+  { k:'night',   n:'Noc',            go:(on) => setNight(on) },
+  { k:'drive',   n:'Jízda',          go:() => {} },
+  { k:'sound',   n:'Zvuk motoru',    go:(on) => on ? engineStart() : engineStop() },
+  { k:'gas',     n:'Plyn (drž)',     hold:true },
   { k:'explode', n:'Rozložit kola',  go:(on) => explodeWheels(on) },
   { k:'spots',   n:'Body na autě',   go:(on) => { document.getElementById('spots').style.display = on ? '' : 'none'; hideCard(); } },
   { k:'spin',    n:'Otáčet samo',    go:() => {} },
@@ -322,6 +327,13 @@ function renderToggles() {
   const box = document.getElementById('toggles'); box.innerHTML = '';
   TOGGLES.forEach((t) => {
     const b = document.createElement('button'); b.textContent = t.n;
+    if (t.hold) {                                   // tlačítko, které se drží (plyn)
+      const down = (e) => { e.preventDefault(); gas = true; b.classList.add('on'); if (!T.sound) { T.sound = true; engineStart(); renderToggles(); } };
+      const up = () => { gas = false; b.classList.remove('on'); };
+      b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up);
+      b.addEventListener('contextmenu', e => e.preventDefault());
+      box.appendChild(b); return;
+    }
     if (t.k) b.classList.toggle('on', T[t.k]);
     b.onclick = () => { if (t.k) { T[t.k] = !T[t.k]; t.go(T[t.k]); renderToggles(); } else t.go(); };
     box.appendChild(b);
@@ -346,13 +358,67 @@ function setNight(on) {
   scene.background = on ? new THREE.Color(NIGHT_BG) : null;
   gsap.to(scene, { environmentIntensity: on ? .22 : 1, duration:1 });
   gsap.to(key, { intensity: on ? .15 : 1.2, duration:1 });
-  const lamp = (list, hex) => list.forEach(m => {
-    const o = m.userData.orig;
-    if (on) { m.emissive.set(hex); gsap.to(m, { emissiveIntensity:3, duration:.6 }); }
-    else { m.emissive.copy(o.emissive); gsap.to(m, { emissiveIntensity:o.emissiveIntensity, duration:.6 }); }
+  updateLamps();
+}
+
+// Světla: rozsvítí materiály světlometů + přidá viditelnou záři (funguje i ve dne)
+const glows = [];
+function glowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), grd = g.createRadialGradient(64,64,0,64,64,64);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(.25, 'rgba(255,255,255,.75)');
+  grd.addColorStop(.6, 'rgba(255,255,255,.18)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd; g.fillRect(0,0,128,128);
+  return new THREE.CanvasTexture(c);
+}
+// Najde středy světel (levé a pravé) z vrcholů modelu
+function lampCenters(list, slices) {
+  const pts = [], v = new THREE.Vector3();
+  car.traverse(o => {
+    if (!o.isMesh || !list.includes(o.material)) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 3) pts.push(v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld).clone());
   });
-  lamp(G.front, 0xeaf4ff);
-  lamp(G.rear, 0xff0a0a);
+  if (!pts.length) return [];
+  const xs = pts.map(p => p.x), minX = Math.min(...xs), maxX = Math.max(...xs);
+  const out = [];
+  for (let k = 0; k < slices; k++) {           // rozdělíme světla po šířce auta na pruhy
+    const a = minX + (maxX - minX) * k / slices, b = minX + (maxX - minX) * (k + 1) / slices;
+    const grp = pts.filter(p => p.x >= a && p.x <= b);
+    if (grp.length < 5) continue;
+    const c = grp.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(grp.length);
+    out.push(c);
+  }
+  return out;
+}
+function setupGlows() {
+  const tex = glowTexture();
+  const make = (centers, color, size, push) => centers.forEach(c => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map:tex, color, transparent:true, opacity:0, depthWrite:false, depthTest:false }));
+    sp.position.copy(c).add(push); sp.scale.setScalar(size); sp.renderOrder = 10;
+    sp.userData.front = push.z > 0;
+    scene.add(sp); glows.push(sp);
+  });
+  // přední světla: dvě (levé a pravé) – bereme krajní pruhy
+  const f = lampCenters(G.front.filter(m => m.name === 'Light_T'), 6);
+  make([f[0], f[f.length - 1]].filter(Boolean), 0xf2f8ff, .7, new THREE.Vector3(0, 0, .3));
+  // zadní světelný pás přes celou šířku
+  make(lampCenters(mats('Rlight_map', /LightRear_a_PatternANoAlpha/), 9), 0xff1a1a, .32, new THREE.Vector3(0, 0, -.08));
+}
+function updateLamps() {
+  const on = T.lights || T.night;
+  const lamp = (list, hex, k) => list.forEach(m => {
+    const o = m.userData.orig;
+    if (on) { m.emissive.set(hex); gsap.to(m, { emissiveIntensity:k, duration:.5 }); }
+    else { m.emissive.copy(o.emissive); gsap.to(m, { emissiveIntensity:o.emissiveIntensity, duration:.5 }); }
+  });
+  lamp(G.front, 0xeaf4ff, T.night ? 3 : 8);
+  lamp(G.rear, 0xff0a0a, T.night ? 3 : 8);
+  // ve dne je bílá záře na světlém pozadí neviditelná -> přední světla dostanou modrobílý nádech
+  glows.forEach(g => { if (g.userData.front) g.material.color.set(T.night ? 0xf2f8ff : 0x8ec8ff);
+    gsap.to(g.material, { opacity: on ? (T.night ? .55 : .95) : 0, duration:.5 }); });
+  // tmavé krycí sklo světlometů zprůhledníme, aby byl svit vidět
+  mats('light_glass').forEach(m => gsap.to(m, { opacity: on ? .04 : m.userData.orig.opacity, duration:.5 }));
 }
 
 // =====================================================================
@@ -360,6 +426,12 @@ function setNight(on) {
 // =====================================================================
 function setupWheels() {
   wheels.forEach((w) => {
+    // otáčivá část kola; třmeny z ní přesuneme o úroveň výš, aby se netočily
+    const spinner = w.children[0];
+    [...spinner.children].filter(c => /^Calliper/.test(c.name)).forEach(c => w.attach(c));
+    const q = spinner.getWorldQuaternion(new THREE.Quaternion()).invert();
+    w.userData.spinner = spinner;
+    w.userData.axis = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();   // osa nápravy v souřadnicích kola
     const wp = w.getWorldPosition(new THREE.Vector3());
     const target = wp.clone().add(new THREE.Vector3(Math.sign(wp.x) * 0.9, 0.15, 0));
     w.userData.home = w.position.clone();
@@ -503,9 +575,66 @@ function savePhoto() {
 }
 
 // =====================================================================
+// 8b) ZVUK MOTORU – vyrobený přímo v prohlížeči (Web Audio), ne nahrávka
+// =====================================================================
+// Šestiválec: za jednu otáčku zapálí 3 válce -> základní tón = otáčky / 60 * 3
+let audio = null, rpm = 0;
+function engineStart() {
+  if (audio) return;
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const master = ctx.createGain(); master.gain.value = 0;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.2;
+  const shaper = ctx.createWaveShaper();
+  const curve = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 2.6); }
+  shaper.curve = curve;
+  const mix = ctx.createGain(); mix.gain.value = .35;
+  const oscs = [['sawtooth', 1, .9], ['square', .5, .5], ['sawtooth', 2, .25], ['triangle', 1.5, .3]].map(([type, mul, vol]) => {
+    const o = ctx.createOscillator(); o.type = type; const g = ctx.createGain(); g.gain.value = vol;
+    o.connect(g).connect(mix); o.start(); return { o, mul };
+  });
+  // šum = "chraplavost" výfuku
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = .8;
+  const ng = ctx.createGain(); ng.gain.value = .12;
+  noise.connect(bp).connect(ng).connect(mix); noise.start();
+  // "bublání" na volnoběh – rychlé kolísání hlasitosti
+  const trem = ctx.createGain(); trem.gain.value = .75;
+  const lfo = ctx.createOscillator(); lfo.type = 'sine'; const lfoG = ctx.createGain(); lfoG.gain.value = .25;
+  lfo.connect(lfoG).connect(trem.gain); lfo.start();
+  mix.connect(shaper).connect(lp).connect(trem).connect(master).connect(ctx.destination);
+  audio = { ctx, master, lp, bp, oscs, lfo };
+  // startování: krátké vytočení a pak volnoběh
+  rpm = 600; startKick = 1;
+  master.gain.setTargetAtTime(.5, ctx.currentTime, .15);
+}
+let startKick = 0;
+function engineStop() {
+  if (!audio) return;
+  const a = audio; audio = null;
+  a.master.gain.setTargetAtTime(0, a.ctx.currentTime, .25);
+  setTimeout(() => a.ctx.close(), 1200);
+}
+function engineUpdate() {
+  if (!audio) return;
+  let target = 900 + driveSpeed * 7000;            // volnoběh ~900 ot/min, plyn až ~4800+
+  if (gas) target = 7200;
+  if (startKick > 0) { target = 2800; startKick -= 0.02; }
+  rpm += (target - rpm) * (target > rpm ? .06 : .03);
+  const f = rpm / 60 * 3, t = audio.ctx.currentTime;
+  audio.oscs.forEach(({ o, mul }) => o.frequency.setTargetAtTime(f * mul, t, .03));
+  audio.lp.frequency.setTargetAtTime(250 + rpm * .45, t, .05);
+  audio.bp.frequency.setTargetAtTime(400 + rpm * .3, t, .05);
+  audio.lfo.frequency.setTargetAtTime(Math.max(4, f / 4), t, .05);
+  audio.master.gain.setTargetAtTime(.32 + Math.min(.3, rpm / 7200 * .3), t, .1);
+}
+
+// =====================================================================
 // 9) SMYČKA VYKRESLOVÁNÍ
 // =====================================================================
-let wheelSpeed = 0;
+let wheelSpeed = 0, driveSpeed = 0, gas = false;
 const lookAt = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0), offset = new THREE.Vector3(), axis = new THREE.Vector3();
 function placeCamera() {
@@ -534,7 +663,14 @@ function placeCamera() {
 function render() { placeCamera(); T.night ? composer.render() : renderer.render(scene, camera); }
 function frame() {
   wheelSpeed *= 0.92;
-  wheels.forEach(w => { w.children[0] && (w.children[0].rotation.x += wheelSpeed * 0.05); });
+  // jízda / plyn = kola se točí, plynule se rozjíždí a dobrzďují
+  const targetDrive = gas ? .55 : T.drive ? .28 : 0;
+  driveSpeed += (targetDrive - driveSpeed) * (targetDrive > driveSpeed ? .03 : .015);
+  const spin = driveSpeed + wheelSpeed * 0.05;
+  wheels.forEach(w => w.userData.spinner && w.userData.spinner.rotateOnAxis(w.userData.axis, spin));
+  engineUpdate();
+  // záře světel je vidět jen ze strany, kam světla svítí (přední zepředu, zadní zezadu)
+  glows.forEach(g => { const dz = camera.position.z - g.position.z; g.visible = g.userData.front ? dz > 0.3 : dz < -0.3; });
   render();
   updateSpots();
   requestAnimationFrame(frame);
