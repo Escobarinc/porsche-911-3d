@@ -1,7 +1,6 @@
 # Moje Porsche – soukromá učebna 3D webů
 
-- `index.html` – hlavní stránka (rozcestník sekcí)
-- `911/` – 3D konfigurátor 911 (three.js + GSAP ScrollTrigger + Web Audio) a varianty 911 Carrera s porovnáním
+- `index.html` – 3D konfigurátor 911 a varianty 911 Carrera
 
 Nekomerční cvičný projekt, bez vztahu ke společnosti Porsche AG. Vytvořilo studio Clarix.cz.
 

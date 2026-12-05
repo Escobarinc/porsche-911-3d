@@ -3,74 +3,822 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Moje Porsche – soukromá učebna 3D webů</title>
+<title>911 Turbo S – 3D konfigurátor</title>
 <style>
+  :root { --ink:#111; --sub:#555; --muted:#8a8a8a; --accent:#d5001c; --bg:#efefef; --panel:rgba(255,255,255,.78); --line:rgba(0,0,0,.08); }
+  body.dark { --ink:#f1f1f1; --sub:#b5b5b5; --muted:#8a8a8a; --panel:rgba(28,29,32,.78); --line:rgba(255,255,255,.1); }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:#f2f2f4; color:#0e0e12; font-family:"Helvetica Neue", Helvetica, Arial, sans-serif; }
-  a { color:inherit; }
+  html, body { background:var(--bg); color:var(--ink); font-family:"Helvetica Neue", Helvetica, Arial, sans-serif; transition:background .8s, color .8s; }
+  canvas#scene { position:fixed; inset:0; width:100vw; height:100vh; display:block; z-index:1; }
 
-  /* velký nápis nahoře – široké písmo jako na logu */
-  .brand { display:flex; justify-content:center; padding:64px 20px 10px; overflow:hidden; }
-  .brand span { display:inline-block; font-weight:700; font-size:clamp(28px, 5.2vw, 64px); letter-spacing:.42em; margin-right:-.42em;
-    transform:scaleX(1.35); transform-origin:center; line-height:1; }
-  .sub { text-align:center; color:#5c5c66; font-size:13px; letter-spacing:.32em; text-transform:uppercase; margin-top:22px; }
+  /* velké číslo za autem */
+  #bigword { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; z-index:0;
+    font-size:min(42vw, 560px); font-weight:200; letter-spacing:-0.04em; color:var(--ink); opacity:.9; pointer-events:none; }
 
-  .hero { max-width:1200px; margin:80px auto 0; padding:0 6vw; }
-  .hero h1 { font-size:clamp(36px, 5vw, 68px); font-weight:300; letter-spacing:-.02em; line-height:1.02; max-width:820px; }
-  .hero p { color:#5c5c66; font-size:18px; line-height:1.6; max-width:620px; margin-top:22px; }
+  /* sekce – jen prostor pro scroll a texty */
+  main { position:relative; z-index:2; pointer-events:none; }
+  section { height:100vh; display:flex; align-items:center; padding:0 7vw; }
+  section.right { justify-content:flex-end; text-align:right; }
+  section.bottom { align-items:flex-end; padding-bottom:24vh; }
+  .copy { max-width:440px; }
+  .copy h2 { font-size:clamp(34px, 5vw, 72px); font-weight:300; line-height:.95; letter-spacing:-0.02em; text-transform:uppercase; }
+  .copy h2 em { font-style:normal; color:var(--accent); }
+  .copy p { margin-top:18px; font-size:15px; line-height:1.55; color:var(--sub); }
+  .stat { font-size:clamp(64px, 11vw, 160px); font-weight:200; letter-spacing:-0.04em; line-height:.9; }
+  .stat small { font-size:.25em; letter-spacing:0; color:var(--muted); margin-left:.3em; }
+  .reveal { opacity:0; transform:translateY(40px); }
 
-  .grid { max-width:1200px; margin:70px auto 120px; padding:0 6vw; display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:22px; }
-  .tile { position:relative; border-radius:30px; padding:34px; min-height:300px; background:#fff; text-decoration:none; display:flex; flex-direction:column;
-    justify-content:space-between; overflow:hidden; transition:transform .3s, box-shadow .3s; }
-  a.tile:hover { transform:translateY(-6px); box-shadow:0 24px 60px rgba(0,0,0,.1); }
-  .tile .big { font-size:120px; font-weight:200; letter-spacing:-.05em; line-height:.8; }
-  .tile h2 { font-size:26px; font-weight:400; }
-  .tile small { display:block; color:#5c5c66; font-size:14px; margin-top:6px; line-height:1.5; }
-  .tile .arrow { position:absolute; right:30px; top:30px; width:46px; height:46px; border-radius:50%; background:#0e0e12; color:#fff;
-    display:flex; align-items:center; justify-content:center; font-size:20px; }
-  .tile.main { grid-column:span 2; background:#0e0e12; color:#fff; min-height:420px; }
-  .tile.main small { color:#a9a9b3; }
-  .tile.main .arrow { background:#fff; color:#0e0e12; }
-  .tile.main .big { font-size:clamp(140px, 18vw, 240px); }
-  .tile .tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:16px; }
-  .tile .tags span { border:1px solid rgba(255,255,255,.25); border-radius:999px; padding:5px 11px; font-size:13px; }
-  .tile.soon { opacity:.55; }
-  .tile.soon .big { color:#c9c9d1; }
-  .tile .badge { position:absolute; right:30px; top:30px; font-size:12px; letter-spacing:.2em; text-transform:uppercase; color:#5c5c66; }
-  @media (max-width:640px) { .tile.main { grid-column:auto; } }
+  /* lišta nahoře */
+  header { position:fixed; top:0; left:0; right:0; z-index:5; display:flex; justify-content:space-between; align-items:center;
+    padding:22px 7vw; font-size:12px; letter-spacing:.25em; text-transform:uppercase; pointer-events:none; }
+  header b { font-weight:600; letter-spacing:.35em; }
+  #progress { position:fixed; left:0; top:0; height:2px; width:0; background:var(--accent); z-index:6; }
 
-  footer { border-top:1px solid #e2e2e8; padding:40px 6vw 60px; font-size:12px; color:#7a7a84; line-height:1.7; max-width:1200px; margin:0 auto; }
-  footer .made { font-size:15px; letter-spacing:.2em; text-transform:uppercase; color:#0e0e12; margin-bottom:16px; }
-  footer .made a { color:#d5001c; text-decoration:none; font-weight:600; }
+  /* konfigurátor dole */
+  #config { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:5; width:min(760px, 94vw);
+    background:var(--panel); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    border-radius:22px; padding:10px; box-shadow:0 8px 40px rgba(0,0,0,.12); font-size:12px; }
+  .row { display:flex; gap:4px; overflow-x:auto; scrollbar-width:none; }
+  .row::-webkit-scrollbar { display:none; }
+  .row + .row { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+  #config button { flex:0 0 auto; border:0; background:transparent; color:var(--ink); font:inherit; cursor:pointer;
+    border-radius:999px; padding:7px 12px; display:flex; align-items:center; gap:7px; opacity:.75; transition:background .2s, opacity .2s; }
+  #config button:hover { opacity:1; }
+  #config button.on { background:var(--ink); color:var(--bg); opacity:1; }
+  #config .tabs button { letter-spacing:.12em; text-transform:uppercase; font-size:11px; }
+  #config i { width:16px; height:16px; border-radius:50%; display:block; box-shadow:inset 0 0 0 1px rgba(127,127,127,.4); }
+
+  /* body na autě (hotspoty) */
+  #spots { position:fixed; inset:0; z-index:4; pointer-events:none; }
+  .spot { position:absolute; left:0; top:0; width:26px; height:26px; margin:-13px 0 0 -13px; border-radius:50%; border:0; cursor:pointer;
+    background:rgba(255,255,255,.9); box-shadow:0 0 0 6px rgba(213,0,28,.25); pointer-events:auto; font:600 13px/26px Arial; color:var(--accent);
+    transition:opacity .3s; }
+  .spot::after { content:""; position:absolute; inset:-6px; border-radius:50%; border:2px solid rgba(213,0,28,.6); animation:ping 1.8s infinite; }
+  @keyframes ping { from { transform:scale(.7); opacity:1 } to { transform:scale(1.6); opacity:0 } }
+  #spotcard { position:fixed; z-index:7; max-width:260px; background:var(--panel); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    border-radius:14px; padding:14px 16px; box-shadow:0 8px 40px rgba(0,0,0,.18); font-size:13px; line-height:1.5; display:none; }
+  #spotcard b { display:block; font-size:12px; letter-spacing:.18em; text-transform:uppercase; margin-bottom:6px; color:var(--accent); }
+
+  /* načítání */
+  #loader { position:fixed; inset:0; z-index:10; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px;
+    font-size:12px; letter-spacing:.3em; text-transform:uppercase; transition:opacity .8s; }
+  #loader .bar { width:220px; height:2px; background:#ddd; }
+  #loader .bar div { height:100%; width:0; background:var(--ink); transition:width .2s; }
+
+  footer { position:relative; z-index:2; padding:60px 7vw 200px; font-size:12px; color:var(--muted); line-height:1.7; background:var(--bg); transition:background .8s; }
+  footer a { color:inherit; }
+  footer .made { font-size:15px; letter-spacing:.2em; text-transform:uppercase; color:var(--ink); margin-bottom:22px; }
+  footer .made a { color:var(--accent); text-decoration:none; font-weight:600; }
+  /* ===== VARIANTY 911 CARRERA (karty) ===== */
+  #varianty { display:block !important; height:auto !important; text-align:left !important; position:relative; z-index:4; background:#f2f2f4; color:#0e0e12; padding:110px 6vw 120px;
+    font-family:"Helvetica Neue", Helvetica, Arial, sans-serif; }
+  #varianty .head { display:flex; justify-content:space-between; align-items:flex-end; gap:20px; flex-wrap:wrap; margin-bottom:40px; }
+  #varianty h2 { font-size:clamp(30px, 3.4vw, 46px); font-weight:400; letter-spacing:-.01em; }
+  #varianty .official { font-size:14px; color:#0e0e12; text-decoration:underline; text-underline-offset:4px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:48px 44px; }
+  .card { position:relative; background:#fff; border-radius:34px; padding:150px 44px 40px; margin-top:120px;
+    transition:box-shadow .3s, transform .3s; }
+  .card:hover { box-shadow:0 18px 60px rgba(0,0,0,.08); transform:translateY(-4px); }
+  .card .car { position:absolute; left:50%; top:-112px; transform:translateX(-50%); width:108%; max-width:none; aspect-ratio:12/5;
+    object-fit:contain; pointer-events:none; }
+  .card .car.ph { background:radial-gradient(ellipse at 50% 85%, rgba(0,0,0,.08), transparent 60%); }
+  .card h3 { font-size:38px; font-weight:400; letter-spacing:-.01em; }
+  .card .price { color:#5c5c66; font-size:16px; margin:12px 0 22px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:46px; }
+  .chips span { background:#e3e3e8; border-radius:999px; padding:6px 12px; font-size:15px; }
+  .chips span:first-child { background:#0e0e12; color:#fff; }
+  .spec { margin-bottom:26px; }
+  .spec b { display:block; font-size:28px; font-weight:400; }
+  .spec small { display:block; color:#5c5c66; font-size:15px; margin-top:4px; }
+  .card .eco { font-size:13px; line-height:1.65; color:#5c5c66; margin:40px 0 26px; }
+  .card .tech { color:#0e0e12; font-size:17px; text-underline-offset:4px; cursor:pointer; background:none; border:0; text-decoration:underline; padding:0; font-family:inherit; }
+  .card .techbox { display:none; margin-top:14px; font-size:14px; line-height:1.7; color:#33333b; }
+  .card.open .techbox { display:block; }
+  .card .go { display:block; width:100%; margin:40px 0 18px; background:#0e0e12; color:#fff; border:0; border-radius:14px;
+    padding:22px; font-size:17px; font-family:inherit; cursor:pointer; transition:background .2s; }
+  .card .go:hover { background:#323239; }
+  .card label { display:flex; align-items:center; gap:10px; font-size:17px; cursor:pointer; }
+  .card input { width:20px; height:20px; accent-color:#0e0e12; }
+  #cmpbar { position:fixed; left:50%; bottom:22px; transform:translate(-50%, 140%); z-index:8; background:#0e0e12; color:#fff;
+    border-radius:999px; padding:10px 10px 10px 24px; display:flex; gap:16px; align-items:center; font-size:15px; transition:transform .35s; }
+  #cmpbar.show { transform:translate(-50%, 0); }
+  #cmpbar button { background:#fff; color:#0e0e12; border:0; border-radius:999px; padding:10px 18px; font:inherit; cursor:pointer; }
+  #cmp { position:fixed; inset:0; z-index:20; background:rgba(10,10,14,.5); display:none; align-items:center; justify-content:center; padding:20px; }
+  #cmp.show { display:flex; }
+  #cmp .box { background:#fff; color:#0e0e12; border-radius:28px; padding:34px; max-width:1100px; width:100%; max-height:90vh; overflow:auto; }
+  #cmp table { width:100%; border-collapse:collapse; font-size:15px; }
+  #cmp th, #cmp td { text-align:left; padding:12px 14px; border-bottom:1px solid #ececf0; vertical-align:top; }
+  #cmp th { font-weight:400; color:#5c5c66; width:180px; }
+  #cmp td.best { font-weight:700; }
+  #cmp thead td { font-size:20px; }
+  #cmp thead img { width:200px; display:block; }
+  #cmp .x { float:right; background:#0e0e12; color:#fff; border:0; border-radius:999px; padding:8px 16px; cursor:pointer; font:inherit; }
+  #config.away { opacity:0; pointer-events:none; transform:translate(-50%, 30px); }
+  #config { transition:opacity .4s, transform .4s; }
+  header a { color:inherit; text-decoration:none; pointer-events:auto; }
+  @media (max-width:700px) {
+    .card { padding:120px 26px 30px; } .card .car { top:-86px; } .card h3 { font-size:30px; }
+    #varianty { padding:80px 5vw 100px; }
+  }
+  @media (max-width:700px) {
+    section, section.right { align-items:flex-start; padding-top:14vh; text-align:left; justify-content:flex-start; }
+    section.bottom { align-items:flex-start; padding-bottom:0; }
+    header span { display:none; }
+    #config { bottom:10px; padding:8px; border-radius:18px; }
+    #swatches span { display:none; }
+    section { padding-top:11vh; }
+  }
 </style>
 </head>
 <body>
-  <div class="brand"><span>PORSCHE</span></div>
-  <div class="sub">Moje soukromá učebna 3D webů</div>
+<div id="loader"><div>Načítám 911</div><div class="bar"><div></div></div><div id="pct">0 %</div></div>
+<div id="progress"></div>
+<header><b>Porsche · 911</b><span>Táhni myší – otáčej autem · dvojklik = zpět</span></header>
+<div id="bigword">911</div>
+<canvas id="scene"></canvas>
+<div id="spots"></div>
+<div id="spotcard"></div>
 
-  <section class="hero">
-    <h1>Učím se stavět 3D weby – na autech, která mě baví.</h1>
-    <p>Každá sekce je jeden model. Uvnitř najdeš 3D auto, se kterým se dá otáčet, měnit barvy, rozsvítit světla, nastartovat motor a porovnat varianty.</p>
-  </section>
+<main>
+  <section class="bottom"><div class="copy reveal"><h2>Born at<br><em>330 km/h</em></h2><p>Scrolluj dolů – kamera objede celé auto. Myší s ním můžeš kdykoli otáčet.</p></div></section>
+  <section class="right"><div class="copy reveal"><h2>Where the<br>air <em>hits</em></h2><p>Široké přední nasávání chladí motor i brzdy. Aktivní aerodynamika mění přítlak podle rychlosti.</p></div></section>
+  <section><div class="copy reveal"><div class="stat">2,7<small>s</small></div><p>0–100 km/h. Pohon všech kol a dvouspojková převodovka PDK.</p></div></section>
+  <section class="right"><div class="copy reveal"><h2>Keramické<br><em>brzdy</em></h2><p>Třmeny teď svítí. Jejich barvu změníš dole v záložce Třmeny.</p></div></section>
+  <section><div class="copy reveal"><div class="stat">650<small>PS</small></div><p>3,7litrový šestiválec boxer se dvěma turbodmychadly. 800 Nm.</p></div></section>
+  <section class="right"><div class="copy reveal"><h2>Pohled<br><em>dovnitř</em></h2><p>Kůže a alcantara. Barvu interiéru i tónování skel změníš v panelu dole.</p></div></section>
+  <section class="right bottom"><div class="copy reveal"><h2>Tvoje<br><em>911</em></h2><p>Lak, třmeny, kola, interiér, skla, pozadí. Zkus „Světla“, „Jízda“, „Zvuk motoru“ a podrž „Plyn“.</p></div></section>
+</main>
 
-  <section class="grid">
-    <a class="tile main" href="./911/">
-      <span class="arrow">→</span>
-      <div class="big">911</div>
-      <div>
-        <h2>911 – 3D konfigurátor</h2>
-        <small>Scroll příběh, otáčení myší, lak, kola, třmeny, interiér, světla, zvuk motoru a varianty 911 Carrera s porovnáním.</small>
-        <div class="tags"><span>three.js</span><span>GSAP ScrollTrigger</span><span>Web Audio</span></div>
-      </div>
-    </a>
-    <div class="tile soon"><span class="badge">Brzy</span><div class="big">718</div><div><h2>718</h2><small>Další sekce – až najdeme model.</small></div></div>
-    <div class="tile soon"><span class="badge">Brzy</span><div class="big">Tay</div><div><h2>Taycan</h2><small>Elektrické Porsche.</small></div></div>
-    <div class="tile soon"><span class="badge">Brzy</span><div class="big">Cay</div><div><h2>Cayenne</h2><small>SUV.</small></div></div>
-  </section>
+<section id="varianty">
+  <div class="head">
+    <h2>Varianty modelu 911 Carrera</h2>
+    <a class="official" href="https://configurator.porsche.com/cs-CZ/" target="_blank" rel="noopener">Oficiální konfigurátor Porsche ↗</a>
+  </div>
+  <div class="cards" id="cards"></div>
+</section>
+<div id="cmpbar"><span id="cmpcount"></span><button id="cmpopen">Porovnat</button></div>
+<div id="cmp"><div class="box" id="cmpbox"></div></div>
 
-  <footer>
-    <div class="made">Vytvořilo studio <a href="https://clarix.cz" target="_blank" rel="noopener">Clarix.cz</a></div>
-    Soukromý cvičný projekt pro výuku 3D webů – nekomerční, bez vztahu ke společnosti Porsche AG. Název a značka Porsche patří jejich vlastníkovi.
-  </footer>
+<footer>
+  <div class="made">Vytvořilo studio <a href="https://clarix.cz" target="_blank" rel="noopener">Clarix.cz</a></div>
+  Cvičný projekt pro výuku 3D webů – nekomerční, bez vztahu ke značce Porsche. Ceny a technické údaje variant jsou opsané z oficiálního konfigurátoru Porsche (stav 12/2026); obrázky aut jsou vyrenderované z 3D modelu 911 Turbo S v barvě dané varianty, nejde o fotky konkrétních verzí.<br>
+  3D model: <a href="https://sketchfab.com/3d-models/2021-porsche-911-turbo-s-992-b6756fc06654405a839bf14e931e4c83" target="_blank" rel="noopener">„2021 Porsche 911 Turbo S (992)“</a>
+  od Ddiaz Design, licence <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>.
+</footer>
+
+<div id="config">
+  <div class="row tabs" id="tabs"></div>
+  <div class="row" id="swatches"></div>
+  <div class="row" id="toggles"></div>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+gsap.registerPlugin(ScrollTrigger);
+
+// =====================================================================
+// 1) SCÉNA, KAMERA, RENDERER
+// =====================================================================
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 100);
+
+// Odlesky: "studio", ve kterém se lak zrcadlí
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const key = new THREE.DirectionalLight(0xffffff, 1.2);
+key.position.set(3, 6, 4);
+scene.add(key);
+
+// Záře (bloom) – zapíná se jen v nočním režimu, aby světla "zářila"
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.4, 0.95);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// Měkký stín pod autem
+function shadowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(128,128,0,128,128,128);
+  grd.addColorStop(0, 'rgba(0,0,0,0.55)'); grd.addColorStop(0.6, 'rgba(0,0,0,0.18)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0,0,256,256);
+  return new THREE.CanvasTexture(c);
+}
+const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1,1), new THREE.MeshBasicMaterial({ map:shadowTexture(), transparent:true, depthWrite:false }));
+shadow.rotation.x = -Math.PI / 2;
+scene.add(shadow);
+
+// =====================================================================
+// 2) NAČTENÍ MODELU
+// =====================================================================
+const car = new THREE.Group();
+scene.add(car);
+const MAT = {};            // jméno materiálu -> seznam materiálů
+const wheels = [];         // čtyři kola (otáčí se, dají se "rozložit")
+let carBox;                // rozměry auta po srovnání
+const MODEL_BYTES = 15729384;
+
+new GLTFLoader().load('porsche.glb', (gltf) => {
+  const model = gltf.scene;
+
+  // Srovnání velikosti: auto dlouhé 4,5 jednotky, stojí na zemi (y = 0), předek míří na +Z
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  model.scale.setScalar(4.5 / Math.max(size.x, size.z));
+  const box2 = new THREE.Box3().setFromObject(model);
+  model.position.sub(box2.getCenter(new THREE.Vector3()));
+  model.position.y += (box2.max.y - box2.min.y) / 2;
+  if (size.x > size.z) car.rotation.y = Math.PI / 2;
+  car.add(model);
+  car.updateMatrixWorld(true);
+  carBox = new THREE.Box3().setFromObject(car);
+  const s2 = carBox.getSize(new THREE.Vector3());
+  shadow.scale.set(s2.x * 1.5, s2.z * 1.25, 1);
+
+  model.traverse((o) => {
+    if (/^Pivot[ _](Front|Rear)_(Left|Right)/.test(o.name)) wheels.push(o);   // three.js mění mezery ve jménech na _
+    if (!o.isMesh) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+      (MAT[m.name] ||= new Set()).add(m);
+      // zapamatujeme si původní vzhled, abychom ho uměli vrátit
+      m.userData.orig ||= { color:m.color.clone(), metalness:m.metalness, roughness:m.roughness,
+        emissive:m.emissive.clone(), emissiveIntensity:m.emissiveIntensity, opacity:m.opacity, transmission:m.transmission ?? 0 };
+    });
+  });
+
+  setupGroups();
+  setupWheels();
+  setTimeout(renderThumbs, 50);           // fotky aut do karet variant
+  setupSpots();
+  setupConfig();
+  setupScroll();
+  const ld = document.getElementById('loader');
+  ld.style.opacity = 0; setTimeout(() => ld.remove(), 800);
+}, (e) => {
+  // GitHub posílá model zabalený, proto počítáme se skutečnou velikostí souboru
+  const p = Math.min(99, Math.round(e.loaded / Math.max(e.total || 0, MODEL_BYTES) * 100));
+  document.querySelector('#loader .bar div').style.width = p + '%';
+  document.getElementById('pct').textContent = p + ' %';
+});
+
+// Najde materiály podle jména (přesně, nebo podle části jména)
+function mats(...keys) {
+  const out = [];
+  for (const k of keys) for (const name in MAT) if (name === k || (k instanceof RegExp && k.test(name))) out.push(...MAT[name]);
+  return out;
+}
+
+// Skupiny dílů, které konfigurátor mění
+const G = {};
+function setupGroups() {
+  G.paint    = mats('PorschePorsche_911TurboS992_2021RegionA1');
+  G.caliper  = mats('caliper_color');
+  G.rim      = mats('PorschePorsche_911TurboS992_2021_Wheel01ARegionA1');
+  G.interior = mats('leather_int_1', 'INT_Normal_L', 'Int_til', /Interior_a_Coloured_1_Hard_Tex/, /Interior_a_StitchesZones/);
+  G.glass    = mats('glass');
+  G.front    = mats('Light_T', /LightFront_a_GlassInnerPattern/);
+  G.rear     = mats('Rlight_map', /LightRear_a_PatternANoAlpha/, 'Porschehood_light', 'red_glass');
+  G.caliper.forEach(m => { m.emissive.set(0xff1a1a); m.emissiveIntensity = 0; });
+}
+
+// Plynulá změna barvy / vlastností materiálu
+function tweenColor(list, hex) {
+  const c = new THREE.Color(hex);
+  list.forEach(m => gsap.to(m.color, { r:c.r, g:c.g, b:c.b, duration:.8 }));
+}
+function restore(list) {
+  list.forEach(m => { const o = m.userData.orig;
+    gsap.to(m.color, { r:o.color.r, g:o.color.g, b:o.color.b, duration:.8 });
+    gsap.to(m, { metalness:o.metalness, roughness:o.roughness, opacity:o.opacity, transmission:o.transmission, duration:.8 }); });
+}
+
+// =====================================================================
+// 3) KONFIGURÁTOR – záložky, barvy, přepínače
+// =====================================================================
+const TABS = {
+  'Lak': [
+    { n:'Stříbrná', c:'#9ea3a8' }, { n:'Červená', c:'#b3000f' }, { n:'Černá', c:'#0d0d0f' }, { n:'Bílá', c:'#e9e9e6' },
+    { n:'Modrá', c:'#1d3557' }, { n:'Zelená', c:'#3c5a3f' }, { n:'Žlutá', c:'#e0b100' }, { n:'Původní', c:'#5d6a70', orig:true },
+  ].map(s => ({ ...s, go: () => s.orig ? restore(G.paint) : tweenColor(G.paint, s.c) })),
+  'Třmeny': [
+    { n:'Žlutá', c:'#dba000', orig:true }, { n:'Červená', c:'#c3001a' }, { n:'Černá', c:'#141414' }, { n:'Stříbrná', c:'#b8b8b8' }, { n:'Zelená', c:'#4caf50' },
+  ].map(s => ({ ...s, go: () => s.orig ? restore(G.caliper) : tweenColor(G.caliper, s.c) })),
+  'Kola': [
+    { n:'Černá', c:'#0a0a0a', orig:true }, { n:'Stříbrná', c:'#c9c9c9', met:.95, rou:.22 }, { n:'Tmavě šedá', c:'#4a4d50', met:.85, rou:.3 },
+    { n:'Zlatá', c:'#c9a45c', met:.95, rou:.28 }, { n:'Bílá', c:'#eeeeee', met:.2, rou:.35 },
+  ].map(s => ({ ...s, go: () => { if (s.orig) return restore(G.rim);
+      tweenColor(G.rim, s.c); G.rim.forEach(m => gsap.to(m, { metalness:s.met, roughness:s.rou, duration:.8 })); } })),
+  'Interiér': [
+    { n:'Černá', c:'#111111', orig:true }, { n:'Červená', c:'#7a1014' }, { n:'Hnědá', c:'#5a3a22' }, { n:'Béžová', c:'#c8b39a' }, { n:'Modrá', c:'#1f2f4f' },
+  ].map(s => ({ ...s, go: () => { if (s.orig) return restore(G.interior);
+      tweenColor(G.interior, s.c); G.interior.forEach(m => gsap.to(m, { metalness:.1, roughness:.65, duration:.8 })); } })),
+  'Skla': [
+    { n:'Čirá', c:'#cfe3ea', orig:true }, { n:'Tónovaná', c:'#3a3f44', op:.72 }, { n:'Tmavá', c:'#0b0c0d', op:.92 },
+  ].map(s => ({ ...s, go: () => { if (s.orig) return restore(G.glass);
+      G.glass.forEach(m => { m.transparent = true; gsap.to(m, { transmission:0, opacity:s.op, duration:.8 }); }); tweenColor(G.glass, '#000000'); } })),
+  'Pozadí': [
+    { n:'Světlé studio', c:'#efefef', orig:true }, { n:'Šedé', c:'#c9ccce' }, { n:'Písková', c:'#e8dfd2' }, { n:'Tmavé', c:'#121315', dark:true },
+  ].map(s => ({ ...s, go: () => setBackground(s) })),
+};
+const chosen = {};             // vybraná položka v každé záložce
+let activeTab = 'Lak';
+
+function setupConfig() {
+  const tabs = document.getElementById('tabs');
+  Object.keys(TABS).forEach((t) => {
+    chosen[t] = TABS[t].findIndex(s => s.orig);
+    const b = document.createElement('button'); b.textContent = t;
+    b.onclick = () => { activeTab = t; renderTabs(); renderSwatches(); };
+    tabs.appendChild(b);
+  });
+  renderTabs(); renderSwatches(); renderToggles();
+}
+function renderTabs() {
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.textContent === activeTab));
+}
+function renderSwatches() {
+  const box = document.getElementById('swatches'); box.innerHTML = '';
+  TABS[activeTab].forEach((s, i) => {
+    const b = document.createElement('button');
+    b.innerHTML = `<i style="background:${s.c}"></i><span>${s.n}</span>`;
+    b.classList.toggle('on', chosen[activeTab] === i);
+    b.onclick = () => { chosen[activeTab] = i; s.go(); renderSwatches(); };
+    box.appendChild(b);
+  });
+}
+
+// Přepínače
+const T = { matte:false, night:false, lights:false, drive:false, sound:false, explode:false, spots:false, spin:false };
+const TOGGLES = [
+  { k:'matte',   n:'Matný lak',      go:(on) => G.paint.forEach(m => { const o = m.userData.orig;
+      gsap.to(m, { roughness:on ? .62 : o.roughness, metalness:on ? .15 : o.metalness, duration:.8 }); }) },
+  { k:'lights',  n:'Světla',         go:() => updateLamps() },
+  { k:'night',   n:'Noc',            go:(on) => setNight(on) },
+  { k:'drive',   n:'Jízda',          go:() => {} },
+  { k:'sound',   n:'Zvuk motoru',    go:(on) => on ? engineStart() : engineStop() },
+  { k:'gas',     n:'Plyn (drž)',     hold:true },
+  { k:'explode', n:'Rozložit kola',  go:(on) => explodeWheels(on) },
+  { k:'spots',   n:'Body na autě',   go:(on) => { document.getElementById('spots').style.display = on ? '' : 'none'; hideCard(); } },
+  { k:'spin',    n:'Otáčet samo',    go:() => {} },
+  { k:null,      n:'Uložit fotku',   go:() => savePhoto() },
+];
+function renderToggles() {
+  const box = document.getElementById('toggles'); box.innerHTML = '';
+  TOGGLES.forEach((t) => {
+    const b = document.createElement('button'); b.textContent = t.n;
+    if (t.hold) {                                   // tlačítko, které se drží (plyn)
+      const down = (e) => { e.preventDefault(); gas = true; b.classList.add('on'); if (!T.sound) { T.sound = true; engineStart(); renderToggles(); } };
+      const up = () => { gas = false; b.classList.remove('on'); };
+      b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up);
+      b.addEventListener('contextmenu', e => e.preventDefault());
+      box.appendChild(b); return;
+    }
+    if (t.k) b.classList.toggle('on', T[t.k]);
+    b.onclick = () => { if (t.k) { T[t.k] = !T[t.k]; t.go(T[t.k]); renderToggles(); } else t.go(); };
+    box.appendChild(b);
+  });
+  document.getElementById('spots').style.display = T.spots ? '' : 'none';
+}
+
+// Pozadí stránky (CSS) – tmavé pozadí přepne i barvu textů
+let bgChoice = TABS['Pozadí'][0];
+function setBackground(s) {
+  bgChoice = s;
+  if (T.night) return;                       // v noci je pozadí vždy tmavé
+  document.documentElement.style.setProperty('--bg', s.c);
+  document.body.classList.toggle('dark', !!s.dark);
+}
+
+// Noc: tmavá scéna, rozsvícená světla, záře
+const NIGHT_BG = '#07080a';
+function setNight(on) {
+  document.documentElement.style.setProperty('--bg', on ? NIGHT_BG : bgChoice.c);
+  document.body.classList.toggle('dark', on || !!bgChoice.dark);
+  scene.background = on ? new THREE.Color(NIGHT_BG) : null;
+  gsap.to(scene, { environmentIntensity: on ? .22 : 1, duration:1 });
+  gsap.to(key, { intensity: on ? .15 : 1.2, duration:1 });
+  updateLamps();
+}
+
+// Světla: rozsvítí samotné světlomety a zadní pás (záři v noci dělá bloom)
+function updateLamps() {
+  const on = T.lights || T.night;
+  const lamp = (list, hex, k) => list.forEach(m => {
+    const o = m.userData.orig;
+    if (on) { m.emissive.set(hex); gsap.to(m, { emissiveIntensity:k, duration:.5 }); }
+    else { m.emissive.copy(o.emissive); gsap.to(m, { emissiveIntensity:o.emissiveIntensity, duration:.5 }); }
+  });
+  lamp(G.front, 0xeaf4ff, T.night ? 3 : 6);
+  lamp(G.rear, 0xff0000, T.night ? 2.5 : 1.8);
+  // zadní světla: i samotný materiál zčervená, jinak by silný svit vybledl do oranžova
+  G.rear.forEach(m => { const c = on ? new THREE.Color(0x8a0000) : m.userData.orig.color;
+    gsap.to(m.color, { r:c.r, g:c.g, b:c.b, duration:.5 }); });
+  // tmavé krycí sklo světlometů zprůhledníme, aby byl svit vidět
+  mats('light_glass').forEach(m => gsap.to(m, { opacity: on ? .04 : m.userData.orig.opacity, duration:.5 }));
+}
+
+// =====================================================================
+// 4) KOLA – otáčení a "rozložení" (kola vyjedou ven do stran)
+// =====================================================================
+function setupWheels() {
+  wheels.forEach((w) => {
+    // otáčivá část kola; třmeny z ní přesuneme o úroveň výš, aby se netočily
+    const spinner = w.children[0];
+    [...spinner.children].filter(c => /^Calliper/.test(c.name)).forEach(c => w.attach(c));
+    const q = spinner.getWorldQuaternion(new THREE.Quaternion()).invert();
+    w.userData.spinner = spinner;
+    w.userData.axis = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();   // osa nápravy v souřadnicích kola
+    const wp = w.getWorldPosition(new THREE.Vector3());
+    const target = wp.clone().add(new THREE.Vector3(Math.sign(wp.x) * 0.9, 0.15, 0));
+    w.userData.home = w.position.clone();
+    w.userData.out = w.parent.worldToLocal(target);
+  });
+}
+function explodeWheels(on) {
+  wheels.forEach((w, i) => {
+    const p = on ? w.userData.out : w.userData.home;
+    gsap.to(w.position, { x:p.x, y:p.y, z:p.z, duration:1.2, delay:i * .08, ease:'power3.inOut' });
+  });
+}
+
+// =====================================================================
+// 5) BODY NA AUTĚ (hotspoty s popisky)
+// =====================================================================
+const SPOTS = [];
+function setupSpots() {
+  const H = carBox.max.y, W = carBox.max.x, zF = carBox.max.z, zR = carBox.min.z;
+  // přední kolo na straně +X
+  const fw = wheels.map(w => ({ w, p:w.getWorldPosition(new THREE.Vector3()) })).sort((a, b) => (b.p.x + b.p.z) - (a.p.x + a.p.z))[0];
+  const list = [
+    { t:'Kola a brzdy', d:'Keramické brzdy PCCB, vpředu desetipístkové třmeny. Barvu třmenů a kol změníš v panelu dole.',
+      p:() => fw.w.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.12, 0, 0)) },
+    { t:'LED světlomety', d:'Typické čtyři body denního svícení. Zapni „Noc + světla“.', p:new THREE.Vector3(W * .62, H * .55, zF - .42) },
+    { t:'Přední nasávání', d:'Lamely v nárazníku řídí, kolik vzduchu jde k chladičům a brzdám.', p:new THREE.Vector3(W * .55, H * .27, zF - .1) },
+    { t:'Interiér', d:'Kůže a alcantara. Barvu interiéru i tónování skel změníš v panelu.', p:new THREE.Vector3(W * .3, H * .72, .1), always:true },
+    { t:'Motor', d:'3,7 l šestiválec boxer se dvěma turby: 650 PS a 800 Nm. Sedí za zadní nápravou.', p:new THREE.Vector3(0, H * .8, zR + .65) },
+    { t:'Aktivní křídlo', d:'Zadní křídlo se vysouvá a mění sklon podle rychlosti.', p:new THREE.Vector3(0, H * .86, zR + .2) },
+  ];
+  const layer = document.getElementById('spots');
+  list.forEach((s, i) => {
+    const el = document.createElement('button'); el.className = 'spot'; el.textContent = '+';
+    el.onclick = (e) => { e.stopPropagation(); showCard(s, el); };
+    layer.appendChild(el); SPOTS.push({ ...s, el });
+  });
+  addEventListener('click', hideCard);
+}
+const card = document.getElementById('spotcard');
+let cardFor = null;
+function showCard(s, el) {
+  cardFor = el;
+  card.innerHTML = `<b>${s.t}</b>${s.d}`; card.style.display = 'block'; placeCard();
+}
+function placeCard() {
+  if (!cardFor) return;
+  const r = cardFor.getBoundingClientRect();
+  const x = Math.min(innerWidth - 280, r.right + 12), y = Math.max(70, Math.min(innerHeight - 230, r.top - 10));
+  card.style.left = x + 'px'; card.style.top = y + 'px';
+}
+function hideCard() { card.style.display = 'none'; cardFor = null; }
+
+const tmp = new THREE.Vector3(), nrm = new THREE.Vector3(), toCam = new THREE.Vector3();
+function updateSpots() {
+  if (!T.spots || !carBox) return;
+  const mid = new THREE.Vector3(0, carBox.max.y * .45, 0);
+  SPOTS.forEach((s) => {
+    const p = typeof s.p === 'function' ? s.p() : s.p;
+    nrm.copy(p).sub(mid); toCam.copy(camera.position).sub(p);
+    const visible = s.always || nrm.dot(toCam) > 0;
+    tmp.copy(p).project(camera);
+    const x = (tmp.x * .5 + .5) * innerWidth, y = (-tmp.y * .5 + .5) * innerHeight;
+    s.el.style.transform = `translate(${x}px, ${y}px)`;
+    s.el.style.opacity = visible && tmp.z < 1 ? 1 : 0;
+    s.el.style.pointerEvents = visible ? 'auto' : 'none';
+  });
+  placeCard();
+}
+
+// =====================================================================
+// 6) POZICE KAMERY PRO KAŽDOU SEKCI (scroll "film")
+// =====================================================================
+// pos = kde stojí kamera, look = kam se dívá, fov = zoom, sx = posun auta do strany (+ doleva)
+const shots = [
+  { pos:[ 9.5, 1.2,  0.0], look:[0, 0.3, 0.0],     fov:30, sx:-0.08 },     // bokem – Born at 330
+  { pos:[ 4.0, 1.4,  5.5], look:[0, 0.5, 0.8],     fov:32, sx:0.2 },   // zepředu šikmo – vzduch
+  { pos:[ 0.0, 7.5,  0.5], look:[0, 0.0, 0.0],     fov:40, sx:-0.15 }, // shora – 2,7 s
+  { pos:[ 3.6, 0.7,  2.9], look:[0.9, 0.35, 1.4],  fov:30, sx:0.36 },   // přední kolo – brzdy
+  { pos:[-3.5, 1.3, -5.5], look:[0, 0.6, -0.8],    fov:32, sx:-0.18 }, // zezadu – 650 PS
+  { pos:[ 0.9, 2.1,  3.0], look:[0, 0.75, -0.2], fov:38, sx:0.2 },   // čelním sklem dovnitř – interiér
+  { pos:[-6.5, 2.2,  6.5], look:[0, 0.5, 0.0],     fov:30, sx:0.12 },  // celkový pohled – konfigurátor
+];
+// Kamera se pohybuje po kružnici kolem auta – nikdy neprojede skrz karoserii
+let prevA = 0;
+shots.forEach((s) => {
+  let a = Math.atan2(s.pos[0], s.pos[2]);
+  while (a - prevA > Math.PI) a -= Math.PI * 2;
+  while (a - prevA < -Math.PI) a += Math.PI * 2;
+  s.a = a; s.r = Math.hypot(s.pos[0], s.pos[2]); s.y = s.pos[1]; prevA = a;
+});
+const cam = { a:shots[0].a, r:shots[0].r, y:shots[0].y, lx:0, ly:.3, lz:0, fov:30, sx:-0.08 };
+
+function setupScroll() {
+  const tl = gsap.timeline({ scrollTrigger:{ trigger:'main', start:'top top', end:'bottom bottom', scrub:1.2,
+    onUpdate:(st) => { document.getElementById('progress').style.width = (st.progress * 100) + '%'; wheelSpeed = st.getVelocity() / 600; } } });
+  for (let i = 1; i < shots.length; i++) {
+    const s = shots[i];
+    tl.to(cam, { a:s.a, r:s.r, y:s.y, lx:s.look[0], ly:s.look[1], lz:s.look[2], fov:s.fov, sx:s.sx, ease:'power2.inOut', duration:1 });
+  }
+  gsap.to('#bigword', { opacity:0, scale:.8, scrollTrigger:{ trigger:'main', start:'top top', end:'15% top', scrub:true } });
+  ScrollTrigger.create({ trigger:'main section:nth-child(4)', start:'top 60%', end:'bottom 40%',
+    onToggle:(st) => G.caliper.forEach(m => gsap.to(m, { emissiveIntensity: st.isActive ? 1.6 : 0, duration:.6 })) });
+  document.querySelectorAll('.reveal').forEach(el => {
+    gsap.to(el, { opacity:1, y:0, duration:1, ease:'power3.out', scrollTrigger:{ trigger:el.parentElement, start:'top 55%', end:'bottom 45%', toggleActions:'play reverse play reverse' } });
+  });
+}
+
+// =====================================================================
+// 7) OTÁČENÍ MYŠÍ / PRSTEM
+// =====================================================================
+const drag = { on:false, x:0, y:0, yaw:0, pitch:0, vYaw:0, vPitch:0, touch:false };
+canvas.style.touchAction = 'pan-y';
+canvas.style.cursor = 'grab';
+canvas.addEventListener('pointerdown', (e) => {
+  drag.on = true; drag.x = e.clientX; drag.y = e.clientY; drag.touch = e.pointerType === 'touch';
+  drag.vYaw = drag.vPitch = 0; canvas.style.cursor = 'grabbing'; canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!drag.on) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  drag.vYaw = -dx * 0.008;
+  drag.vPitch = drag.touch ? 0 : dy * 0.006;
+  drag.yaw += drag.vYaw; drag.pitch += drag.vPitch;
+});
+const endDrag = () => { drag.on = false; canvas.style.cursor = 'grab'; };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('dblclick', () => gsap.to(drag, { yaw:0, pitch:0, duration:1, ease:'power2.inOut' }));
+
+// =====================================================================
+// 7b) VARIANTY 911 CARRERA – karty, porovnání, "Konfigurovat"
+// =====================================================================
+// Údaje opsané z oficiálního konfigurátoru Porsche (screenshoty 12/2026)
+const VARIANTS = [
+  { n:'911 Carrera',     price:3534394, drive:'Pohon zadních kol', gear:'PDK (automatická)',   acc:3.9, chrono:true,  kw:290, ps:394, vmax:294, fuel:'10,4 – 9,9',  co2:'237 – 227',
+    paint:'#1b4f9c', rim:'#7d8185', caliper:'#151515' },
+  { n:'911 Carrera T',   price:3804813, drive:'Pohon zadních kol', gear:'Manuální převodovka', acc:4.5, chrono:false, kw:290, ps:394, vmax:295, fuel:'10,9 – 10,4', co2:'247 – 237',
+    paint:'#ececea', rim:'#27306b', caliper:'#151515' },
+  { n:'911 Carrera S',   price:4013339, drive:'Pohon zadních kol', gear:'PDK (automatická)',   acc:3.3, chrono:true,  kw:353, ps:480, vmax:308, fuel:'10,6 – 10,1', co2:'242 – 230',
+    paint:'#c3c6c9', rim:'#5f6266', caliper:'#c3001a' },
+  { n:'911 Carrera 4S',  price:4221945, drive:'Pohon všech kol',   gear:'PDK (automatická)',   acc:3.3, chrono:true,  kw:353, ps:480, vmax:308, fuel:'11,0 – 10,4', co2:'249 – 237',
+    paint:'#a7b8b1', rim:'#8b8e91', caliper:'#c3001a' },
+  { n:'911 Carrera GTS', price:4546416, drive:'Pohon zadních kol', gear:'PDK (automatická)',   acc:3.0, chrono:true,  kw:398, ps:541, vmax:312, fuel:'10,6 – 10,1', co2:'242 – 230', combined:true,
+    paint:'#4a4c50', rim:'#121212', caliper:'#e0b000' },
+  { n:'911 Carrera 4 GTS', price:4757568, drive:'Pohon všech kol', gear:'PDK (automatická)',   acc:3.0, chrono:true,  kw:398, ps:541, vmax:312, fuel:'10,8 – 10,3', co2:'246 – 234', combined:true,
+    paint:'#b3122b', rim:'#121212', caliper:'#c3001a' },
+];
+const kc = (n) => n.toLocaleString('cs-CZ', { minimumFractionDigits:2, maximumFractionDigits:2 }) + ' Kč';
+const dec = (n) => n.toLocaleString('cs-CZ', { minimumFractionDigits:1 });
+
+function buildCards() {
+  const box = document.getElementById('cards');
+  box.innerHTML = VARIANTS.map((v, i) => `
+    <article class="card" data-i="${i}">
+      <img class="car ph" alt="${v.n}" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+      <h3>${v.n}</h3>
+      <div class="price">Cena od ${kc(v.price)}</div>
+      <div class="chips"><span>2027</span><span>Benzín</span><span>${v.drive}</span><span>${v.gear}</span></div>
+      <div class="spec"><b>${dec(v.acc)} s</b><small>Akcelerace 0 - 100 km/h${v.chrono ? ' s Sport Chrono Paketem' : ''}</small></div>
+      <div class="spec"><b>${v.kw} kW / ${v.ps} PS</b><small>${v.combined ? 'Kombinovaný výkon (kW) / Kombinovaný výkon (PS)' : 'Výkon (kW) / Výkon (PS)'}</small></div>
+      <div class="spec"><b>${v.vmax} km/h</b><small>Maximální rychlost</small></div>
+      <p class="eco">Spotřeba paliva v kombinovaném režimu (modelová řada): ${v.fuel} l/100km, Emise CO₂ v kombinovaném režimu (modelová řada): ${v.co2} g/km</p>
+      <button class="tech">Technické údaje a standardní vybavení</button>
+      <div class="techbox">Motor: šestiválec boxer, benzín · ${v.drive} · ${v.gear}<br>Výkon ${v.kw} kW / ${v.ps} PS · max. ${v.vmax} km/h · 0–100 km/h za ${dec(v.acc)} s</div>
+      <button class="go">Konfigurovat</button>
+      <label><input type="checkbox"> Porovnat</label>
+    </article>`).join('');
+  box.querySelectorAll('.card').forEach((card) => {
+    const v = VARIANTS[card.dataset.i];
+    card.querySelector('.tech').onclick = () => card.classList.toggle('open');
+    card.querySelector('.go').onclick = () => configureVariant(v);
+    card.querySelector('input').onchange = updateCompareBar;
+  });
+  document.getElementById('cmpopen').onclick = openCompare;
+  document.getElementById('cmp').onclick = (e) => { if (e.target.id === 'cmp' || e.target.classList.contains('x')) e.currentTarget.classList.remove('show'); };
+  // když jsou na obrazovce karty, schováme panel konfigurátoru
+  new IntersectionObserver(([en]) => { document.getElementById('config').classList.toggle('away', en.isIntersecting);
+    document.getElementById('cmpbar').style.visibility = en.isIntersecting ? 'visible' : 'hidden'; }, { threshold:.08 })
+    .observe(document.getElementById('varianty'));
+}
+buildCards();
+
+// Nastaví lak, kola a třmeny podle varianty (instant = bez animace, pro fotky)
+function applyVariant(v, instant) {
+  const set = (list, hex) => instant ? list.forEach(m => m.color.set(hex)) : tweenColor(list, hex);
+  set(G.paint, v.paint); set(G.caliper, v.caliper); set(G.rim, v.rim);
+  G.rim.forEach(m => { m.metalness = .85; m.roughness = .3; });
+}
+// "Konfigurovat": přenese barvy do 3D konfigurátoru a odjede k němu
+function configureVariant(v) {
+  applyVariant(v, false);
+  ['Lak', 'Třmeny', 'Kola'].forEach(t => chosen[t] = -1);
+  renderSwatches();
+  const main = document.querySelector('main');
+  window.scrollTo({ top: main.offsetTop + main.offsetHeight - innerHeight, behavior:'smooth' });
+  document.querySelector('header span').textContent = v.n + ' – barvy přeneseny do konfigurátoru';
+}
+
+// Fotky aut do karet: vyrenderujeme náš 3D model z boku v barvách každé varianty
+function renderThumbs() {
+  // vykreslíme hlavním rendererem (má v sobě odlesky studia), na chvíli v jiné velikosti
+  const W = 960, H = 400;
+  const keepSize = renderer.getSize(new THREE.Vector2()), keepPR = renderer.getPixelRatio();
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  const cam = new THREE.PerspectiveCamera(16.5, W / H, .1, 100);
+  cam.position.set(-7.2, 1.05, 0); cam.lookAt(0, .62, 0);      // z boku
+  const bg = scene.background; scene.background = null;
+  const imgs = document.querySelectorAll('#cards .car');
+  VARIANTS.forEach((v, i) => {
+    applyVariant(v, true);
+    renderer.render(scene, cam);
+    imgs[i].src = canvas.toDataURL('image/png'); imgs[i].classList.remove('ph');
+  });
+  // vrátíme auto i renderer do původního stavu
+  [...G.paint, ...G.caliper, ...G.rim].forEach(m => { const o = m.userData.orig; m.color.copy(o.color); m.metalness = o.metalness; m.roughness = o.roughness; });
+  scene.background = bg;
+  renderer.setPixelRatio(keepPR); renderer.setSize(keepSize.x, keepSize.y, false);
+}
+
+// Porovnání vybraných variant
+function selected() { return [...document.querySelectorAll('#cards .card')].filter(c => c.querySelector('input').checked).map(c => +c.dataset.i); }
+function updateCompareBar() {
+  const n = selected().length;
+  document.getElementById('cmpcount').textContent = n < 2 ? 'Vyber aspoň 2 varianty' : `Vybráno: ${n}`;
+  document.getElementById('cmpbar').classList.toggle('show', n > 0);
+  document.getElementById('cmpopen').disabled = n < 2;
+}
+function openCompare() {
+  const ids = selected(); if (ids.length < 2) return;
+  const vs = ids.map(i => VARIANTS[i]);
+  const imgs = document.querySelectorAll('#cards .car');
+  // nejlepší hodnota v řádku = tučně
+  const best = (key, low) => { const vals = vs.map(v => v[key]); return low ? Math.min(...vals) : Math.max(...vals); };
+  const row = (label, f, key, low) => `<tr><th>${label}</th>${vs.map(v => `<td class="${key && v[key] === best(key, low) ? 'best' : ''}">${f(v)}</td>`).join('')}</tr>`;
+  document.getElementById('cmpbox').innerHTML = `<button class="x">Zavřít</button><h2 style="font-weight:400;margin-bottom:20px">Porovnání variant</h2>
+    <table><thead><tr><th></th>${ids.map(i => `<td><img src="${imgs[i].src}" alt="">${VARIANTS[i].n}</td>`).join('')}</tr></thead><tbody>
+    ${row('Cena od', v => kc(v.price), 'price', true)}
+    ${row('0–100 km/h', v => dec(v.acc) + ' s', 'acc', true)}
+    ${row('Výkon', v => `${v.kw} kW / ${v.ps} PS`, 'ps')}
+    ${row('Max. rychlost', v => v.vmax + ' km/h', 'vmax')}
+    ${row('Pohon', v => v.drive)}
+    ${row('Převodovka', v => v.gear)}
+    ${row('Spotřeba', v => v.fuel + ' l/100 km')}
+    ${row('CO₂', v => v.co2 + ' g/km')}
+    </tbody></table><p style="margin-top:14px;font-size:13px;color:#5c5c66">Tučně = nejlepší hodnota v řádku.</p>`;
+  document.getElementById('cmp').classList.add('show');
+}
+
+// =====================================================================
+// 8) FOTKA – uloží aktuální pohled jako PNG
+// =====================================================================
+function savePhoto() {
+  render();
+  const out = document.createElement('canvas'); out.width = canvas.width; out.height = canvas.height;
+  const g = out.getContext('2d');
+  g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg') || '#efefef';
+  g.fillRect(0, 0, out.width, out.height);
+  g.drawImage(canvas, 0, 0);
+  const a = document.createElement('a'); a.download = 'moje-911.png'; a.href = out.toDataURL('image/png'); a.click();
+}
+
+// =====================================================================
+// 8b) ZVUK MOTORU – vyrobený přímo v prohlížeči (Web Audio), ne nahrávka
+// =====================================================================
+// Šestiválec: za jednu otáčku zapálí 3 válce -> základní tón = otáčky / 60 * 3
+let audio = null, rpm = 0;
+function engineStart() {
+  if (audio) return;
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const master = ctx.createGain(); master.gain.value = 0;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.2;
+  const shaper = ctx.createWaveShaper();
+  const curve = new Float32Array(1024);
+  for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 2.6); }
+  shaper.curve = curve;
+  const mix = ctx.createGain(); mix.gain.value = .35;
+  const oscs = [['sawtooth', 1, .9], ['square', .5, .5], ['sawtooth', 2, .25], ['triangle', 1.5, .3]].map(([type, mul, vol]) => {
+    const o = ctx.createOscillator(); o.type = type; const g = ctx.createGain(); g.gain.value = vol;
+    o.connect(g).connect(mix); o.start(); return { o, mul };
+  });
+  // šum = "chraplavost" výfuku
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = .8;
+  const ng = ctx.createGain(); ng.gain.value = .12;
+  noise.connect(bp).connect(ng).connect(mix); noise.start();
+  // "bublání" na volnoběh – rychlé kolísání hlasitosti
+  const trem = ctx.createGain(); trem.gain.value = .75;
+  const lfo = ctx.createOscillator(); lfo.type = 'sine'; const lfoG = ctx.createGain(); lfoG.gain.value = .25;
+  lfo.connect(lfoG).connect(trem.gain); lfo.start();
+  mix.connect(shaper).connect(lp).connect(trem).connect(master).connect(ctx.destination);
+  audio = { ctx, master, lp, bp, oscs, lfo };
+  // startování: krátké vytočení a pak volnoběh
+  rpm = 600; startKick = 1;
+  master.gain.setTargetAtTime(.5, ctx.currentTime, .15);
+}
+let startKick = 0;
+function engineStop() {
+  if (!audio) return;
+  const a = audio; audio = null;
+  a.master.gain.setTargetAtTime(0, a.ctx.currentTime, .25);
+  setTimeout(() => a.ctx.close(), 1200);
+}
+function engineUpdate() {
+  if (!audio) return;
+  let target = 900 + driveSpeed * 7000;            // volnoběh ~900 ot/min, plyn až ~4800+
+  if (gas) target = 7200;
+  if (startKick > 0) { target = 2800; startKick -= 0.02; }
+  rpm += (target - rpm) * (target > rpm ? .06 : .03);
+  const f = rpm / 60 * 3, t = audio.ctx.currentTime;
+  audio.oscs.forEach(({ o, mul }) => o.frequency.setTargetAtTime(f * mul, t, .03));
+  audio.lp.frequency.setTargetAtTime(250 + rpm * .45, t, .05);
+  audio.bp.frequency.setTargetAtTime(400 + rpm * .3, t, .05);
+  audio.lfo.frequency.setTargetAtTime(Math.max(4, f / 4), t, .05);
+  audio.master.gain.setTargetAtTime(.32 + Math.min(.3, rpm / 7200 * .3), t, .1);
+}
+
+// =====================================================================
+// 9) SMYČKA VYKRESLOVÁNÍ
+// =====================================================================
+let wheelSpeed = 0, driveSpeed = 0, gas = false;
+const lookAt = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0), offset = new THREE.Vector3(), axis = new THREE.Vector3();
+function placeCamera() {
+  lookAt.set(cam.lx, cam.ly, cam.lz);
+  camera.position.set(Math.sin(cam.a) * cam.r, cam.y, Math.cos(cam.a) * cam.r);
+  // na úzkém (mobilním) displeji kameru oddálíme
+  const zoomOut = Math.max(1, 0.85 / (innerWidth / innerHeight) * 0.75);
+  camera.position.sub(lookAt).multiplyScalar(zoomOut).add(lookAt);
+  // otáčení myší + dobrzdění + samootáčení
+  if (!drag.on) { drag.yaw += drag.vYaw; drag.pitch += drag.vPitch; drag.vYaw *= 0.94; drag.vPitch *= 0.94; if (T.spin) drag.yaw += 0.004; }
+  drag.pitch = Math.max(-0.5, Math.min(0.9, drag.pitch));
+  camera.position.applyAxisAngle(UP, drag.yaw);
+  lookAt.applyAxisAngle(UP, drag.yaw);
+  offset.copy(camera.position).sub(lookAt);
+  axis.crossVectors(UP, offset).normalize();
+  const before = offset.clone();
+  offset.applyAxisAngle(axis, -drag.pitch);
+  if (offset.y / offset.length() > 0.995 || offset.dot(before) < 0) offset.copy(before);
+  camera.position.copy(lookAt).add(offset);
+  if (camera.position.y < 0.15) camera.position.y = 0.15;
+  camera.lookAt(lookAt);
+  if (camera.fov !== cam.fov) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
+  const W = innerWidth, H = innerHeight, k = W > 700 ? 1 : 0;
+  camera.setViewOffset(W, H, cam.sx * k * W, k ? 0 : -0.2 * H, W, H);
+}
+function render() { placeCamera(); T.night ? composer.render() : renderer.render(scene, camera); }
+function frame() {
+  wheelSpeed *= 0.92;
+  // jízda / plyn = kola se točí, plynule se rozjíždí a dobrzďují
+  const targetDrive = gas ? .55 : T.drive ? .28 : 0;
+  driveSpeed += (targetDrive - driveSpeed) * (targetDrive > driveSpeed ? .03 : .015);
+  const spin = driveSpeed + wheelSpeed * 0.05;
+  wheels.forEach(w => w.userData.spinner && w.userData.spinner.rotateOnAxis(w.userData.axis, spin));
+  engineUpdate();
+  render();
+  updateSpots();
+  requestAnimationFrame(frame);
+}
+frame();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+});
+</script>
 </body>
 </html>
