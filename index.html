@@ -126,6 +126,9 @@
   #demo i { font-style:normal; display:inline-block; width:1.2em; }
   #demo .vu { display:inline-block; vertical-align:middle; margin-left:12px; width:46px; height:6px; border-radius:3px; background:rgba(127,127,127,.35); overflow:hidden; }
   #demo .vu b { display:block; height:100%; width:0; background:var(--accent); }
+  /* "průraz monitorem" – bílý záblesk, když auto zepředu narazí do obrazovky */
+  #punch { position:fixed; inset:0; z-index:4; pointer-events:none; opacity:0;
+    background:radial-gradient(ellipse at 50% 55%, #fff 0%, rgba(255,255,255,.95) 35%, rgba(255,255,255,0) 80%); }
   #config.away { opacity:0; pointer-events:none; transform:translate(-50%, 30px); }
   #config { transition:opacity .4s, transform .4s; }
   header a { color:inherit; text-decoration:none; pointer-events:auto; }
@@ -168,6 +171,7 @@
   </div>
   <div class="cards" id="cards"></div>
 </section>
+<div id="punch"></div>
 <button id="demo"><i>▶</i><span>Pusť ukázku se zvukem</span><span class="vu"><b></b></span></button>
 <div id="cmpbar"><span id="cmpcount"></span><button id="cmpopen">Porovnat</button></div>
 <div id="cmp"><div class="box" id="cmpbox"></div></div>
@@ -835,7 +839,13 @@ function engineUpdate() {
 // Auto si "vyposlouchá" ze zvuku dvě věci: hlasitost a výšku tónu (čím výš, tím vyšší otáčky).
 // Z toho počítá, jak rychle jede: kola, chvění, přikrčení při zrychlení, brzdová světla, otřesy kamery.
 const SOUND_URL = 'engine.mp3';
-const demo = { flashed:false, flashT0:0, pass:0, driving:false, on:false, ctx:null, src:null, buf:null, env:null, t0:0,
+// průraz: záblesk, rozmazání a ráz kamerou
+function punch() {
+  gsap.fromTo('#punch', { opacity:1 }, { opacity:0, duration:.75, ease:'power2.out' });
+  gsap.fromTo(canvas, { filter:'blur(14px)' }, { filter:'blur(0px)', duration:.6, ease:'power2.out', clearProps:'filter' });
+  demo.kick = 1;
+}
+const demo = { kick:0, flashed:false, flashT0:0, pass:0, driving:false, on:false, ctx:null, src:null, buf:null, env:null, t0:0,
   level:0, speed:0, prev:0, accel:0, brake:0 };
 const ENV_FPS = 30;
 // Sestřih záběrů ukázky. Auto jede vždy dopředu (po ose Z) od "start" do "end", pak střih na další záběr.
@@ -844,7 +854,7 @@ const ENV_FPS = 30;
 //  up    – shora, jede zdola nahoru
 const SHOTS = [
   { n:'side',  start:-12, end:12 },
-  { n:'front', start:-55, end:11.6, pos:[0, .85, 15], look:[0, .62, 0], fov:30 },   // rovně na diváka, střih těsně před nárazem
+  { n:'front', start:-55, end:12.75, pos:[0, .85, 15], look:[0, .62, 0], fov:30 },   // rovně na diváka, střih těsně před nárazem
   { n:'down',  start:-12, end:12, top:-1 },
   { n:'rear',  start:-11, end:48, pos:[0, 1.15, -16.5], look:[0, .75, 20], fov:28 },   // rovně za autem, odjíždí do dálky
   { n:'up',    start:-12, end:12, top:1 },
@@ -938,7 +948,7 @@ function demoUpdate() {
     const long = (SHOTS[demo.pass].end - SHOTS[demo.pass].start) / 24;      // dlouhé záběry trochu rychleji
     let z = car.position.z + (.08 + Math.pow(demo.speed, 1.4) * .5) * Math.max(1, long * .8);
     // když auto zmizí z obrazu, střih na další záběr: 0 = z boku, 1 = shora (jede dolů), 2 = shora (jede nahoru)
-    if (z > SHOTS[demo.pass].end) { demo.pass = (demo.pass + 1) % SHOTS.length; z = SHOTS[demo.pass].start; lastCarZ = z; demo.flashed = false; }
+    if (z > SHOTS[demo.pass].end) { if (SHOTS[demo.pass].n === 'front') punch(); demo.pass = (demo.pass + 1) % SHOTS.length; z = SHOTS[demo.pass].start; lastCarZ = z; demo.flashed = false; }
     // zepředu: v půlce cesty na diváka 3× blikne dálkovými světly
     if (SHOTS[demo.pass].n === 'front' && !demo.flashed && z > -28) { demo.flashed = true; demo.flashT0 = performance.now(); }
     car.position.z = shadow.position.z = z;
@@ -997,11 +1007,19 @@ function placeCamera() {
       camera.position.set(sh.pos[0] * wide, sh.pos[1], sh.pos[2]);
       if (sh.look) camera.lookAt(...sh.look); else camera.lookAt(0, .55, sh.track ? car.position.z : 0);
     }
-    const f = sh.fov || 30;
+    let f = sh.fov || 30;
+    if (sh.n === 'front') {                        // poslední metry: obraz se roztahuje a třese, jako by auto chtělo ven
+      const near = Math.max(0, Math.min(1, (car.position.z - 5) / (sh.end - 5)));
+      f += near * near * 38;
+      const q = near * near * near * .09;
+      camera.position.x += (Math.random() - .5) * q; camera.position.y += (Math.random() - .5) * q;
+    }
     if (camera.fov !== f) { camera.fov = f; camera.updateProjectionMatrix(); }
     camera.setViewOffset(W, H, 0, 0, W, H);
     camera.up.set(0, 1, 0);
   }
+  demo.kick *= .9;
+  if (demo.kick > .01) camera.position.add(new THREE.Vector3((Math.random() - .5) * demo.kick * .25, (Math.random() - .5) * demo.kick * .25, 0));
 }
 function render() { placeCamera(); T.night ? composer.render() : renderer.render(scene, camera); }
 function frame() {
