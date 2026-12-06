@@ -118,6 +118,14 @@
   #cmp thead td { font-size:20px; }
   #cmp thead img { width:200px; display:block; }
   #cmp .x { float:right; background:#0e0e12; color:#fff; border:0; border-radius:999px; padding:8px 16px; cursor:pointer; font:inherit; }
+  /* tlačítko ukázky se zvukem */
+  #demo { position:fixed; left:50%; bottom:150px; transform:translate(-50%, 12px); z-index:6; opacity:0; pointer-events:none;
+    border:0; border-radius:999px; padding:14px 26px; font:600 13px/1 "Helvetica Neue", Helvetica, Arial, sans-serif; letter-spacing:.08em;
+    background:var(--ink); color:var(--bg); cursor:pointer; box-shadow:0 10px 30px rgba(0,0,0,.18); transition:opacity .5s, transform .5s; }
+  #demo.show { opacity:1; pointer-events:auto; transform:translate(-50%, 0); }
+  #demo i { font-style:normal; display:inline-block; width:1.2em; }
+  #demo .vu { display:inline-block; vertical-align:middle; margin-left:12px; width:46px; height:6px; border-radius:3px; background:rgba(127,127,127,.35); overflow:hidden; }
+  #demo .vu b { display:block; height:100%; width:0; background:var(--accent); }
   #config.away { opacity:0; pointer-events:none; transform:translate(-50%, 30px); }
   #config { transition:opacity .4s, transform .4s; }
   header a { color:inherit; text-decoration:none; pointer-events:auto; }
@@ -160,6 +168,7 @@
   </div>
   <div class="cards" id="cards"></div>
 </section>
+<button id="demo"><i>▶</i><span>Pusť ukázku se zvukem</span><span class="vu"><b></b></span></button>
 <div id="cmpbar"><span id="cmpcount"></span><button id="cmpopen">Porovnat</button></div>
 <div id="cmp"><div class="box" id="cmpbox"></div></div>
 
@@ -167,7 +176,9 @@
   <div class="made">Vytvořilo studio <a href="https://clarix.cz" target="_blank" rel="noopener">Clarix.cz</a></div>
   Cvičný projekt pro výuku 3D webů – nekomerční, bez vztahu ke značce Porsche. Ceny a technické údaje variant jsou opsané z oficiálního konfigurátoru Porsche (stav 12/2026); obrázky aut jsou vyrenderované z 3D modelu 911 Turbo S v barvě dané varianty, nejde o fotky konkrétních verzí.<br>
   3D model: <a href="https://sketchfab.com/3d-models/2021-porsche-911-turbo-s-992-b6756fc06654405a839bf14e931e4c83" target="_blank" rel="noopener">„2021 Porsche 911 Turbo S (992)“</a>
-  od Ddiaz Design, licence <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>.
+  od Ddiaz Design, licence <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>.<br>
+  Zvuk motoru v ukázce: <a href="https://freesound.org/people/mrpeet/sounds/148780/" target="_blank" rel="noopener">„porsche 911 carrera s autobahn“</a>
+  od mrpeet (Freesound), licence <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>.
 </footer>
 
 <div id="config">
@@ -284,6 +295,7 @@ new GLTFLoader().load('porsche.glb', (gltf) => {
   const ld = document.getElementById('loader');
   ld.style.opacity = 0; setTimeout(() => ld.remove(), 800);
   driveIn();
+  demoShow();
 }, (e) => {
   // GitHub posílá model zabalený, proto počítáme se skutečnou velikostí souboru
   const p = Math.min(99, Math.round(e.loaded / Math.max(e.total || 0, MODEL_BYTES) * 100));
@@ -295,7 +307,8 @@ new GLTFLoader().load('porsche.glb', (gltf) => {
 function driveIn() {
   if (scrollY > innerHeight * .5) return;           // kdo je už níž na stránce, tomu nic nepřijíždí
   car.position.z = lastCarZ = -12; shadow.position.z = -12;
-  gsap.to([car.position, shadow.position], { z:0, duration:3.2, delay:.25, ease:'power3.out' });
+  gsap.to([car.position, shadow.position], { z:0, duration:3.2, delay:.25, ease:'power3.out',
+    onComplete:() => { typeof demoShow === 'function' && demoShow(); } });
 }
 
 // Najde materiály podle jména (přesně, nebo podle části jména)
@@ -817,6 +830,126 @@ function engineUpdate() {
 }
 
 // =====================================================================
+// 8c) UKÁZKA SE ZVUKEM – skutečná nahrávka 911 a auto na ni reaguje
+// =====================================================================
+// Auto si "vyposlouchá" ze zvuku dvě věci: hlasitost a výšku tónu (čím výš, tím vyšší otáčky).
+// Z toho počítá, jak rychle jede: kola, chvění, přikrčení při zrychlení, brzdová světla, otřesy kamery.
+const SOUND_URL = 'engine.mp3';
+const demo = { pass:0, driving:false, on:false, ctx:null, src:null, buf:null, env:null, t0:0,
+  level:0, speed:0, prev:0, accel:0, brake:0 };
+const ENV_FPS = 30;
+// Sestřih záběrů ukázky. Auto jede vždy dopředu (po ose Z) od "start" do "end", pak střih na další záběr.
+//  side  – z boku (běžná kamera stránky)       front – přijíždí přídí proti kameře a zvětšuje se
+//  down  – shora, jede shora dolů               rear  – zezadu, odjíždí do dálky a zmenšuje se
+//  up    – shora, jede zdola nahoru
+const SHOTS = [
+  { n:'side',  start:-12, end:12 },
+  { n:'front', start:-48, end:13.5, pos:[2.1, .75, 15], fov:30, track:true },
+  { n:'down',  start:-12, end:12, top:-1 },
+  { n:'rear',  start:-11, end:48, pos:[-.6, 1.25, -16.5], fov:28, track:true },
+  { n:'up',    start:-12, end:12, top:1 },
+];
+// Rozbor celé nahrávky předem: pro každou 1/30 s hlasitost a "výšku" (jak často vlna kmitá).
+// Obojí převedeme na 0..1 podle nejtiššího a nejhlasitějšího místa nahrávky.
+function analyse(buf) {
+  const ch = [...Array(buf.numberOfChannels)].map((_, i) => buf.getChannelData(i));
+  const step = Math.floor(buf.sampleRate / ENV_FPS), n = Math.floor(ch[0].length / step);
+  const rms = new Float32Array(n), zcr = new Float32Array(n);
+  for (let k = 0; k < n; k++) {
+    let s2 = 0, z = 0, prev = 0;
+    for (let i = k * step; i < (k + 1) * step; i++) {
+      let v = 0; for (const c of ch) v += c[i]; v /= ch.length;
+      s2 += v * v; if ((v >= 0) !== (prev >= 0)) z++; prev = v;
+    }
+    rms[k] = Math.sqrt(s2 / step); zcr[k] = z / step;
+  }
+  const norm = (a) => { const so = [...a].sort((x, y) => x - y), lo = so[Math.floor(n * .05)], hi = so[Math.floor(n * .95)];
+    return a.map(v => Math.max(0, Math.min(1, (v - lo) / ((hi - lo) || 1)))); };
+  const r = norm(rms), z = norm(zcr), env = new Float32Array(n);
+  for (let k = 0; k < n; k++) env[k] = r[k] * .65 + z[k] * .35;
+  for (let k = 1; k < n; k++) env[k] = env[k - 1] + (env[k] - env[k - 1]) * .35;   // vyhlazení
+  return env;
+}
+const demoBtn = document.getElementById('demo');
+function demoLabel() {
+  demoBtn.querySelector('i').textContent = demo.on ? '■' : '▶';
+  demoBtn.querySelector('span').textContent = demo.on ? 'Zastavit ukázku' : 'Pusť ukázku se zvukem';
+}
+async function demoStart() {
+  if (T.sound) { T.sound = false; engineStop(); renderToggles(); }      // vyrobený zvuk vypneme, hraje nahrávka
+  demo.ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+  await demo.ctx.resume();
+  if (!demo.buf) {
+    demoBtn.querySelector('span').textContent = 'Načítám zvuk…';
+    demo.buf = await demo.ctx.decodeAudioData(await (await fetch(SOUND_URL)).arrayBuffer());
+    demo.env = analyse(demo.buf);
+  }
+  const src = demo.ctx.createBufferSource(); src.buffer = demo.buf;
+  const g = demo.ctx.createGain(); g.gain.value = .9;
+  src.connect(g).connect(demo.ctx.destination);
+  src.onended = () => { if (demo.src === src) demoStop(); };
+  Object.assign(demo, { on:true, src, t0:demo.ctx.currentTime + .02 });
+  src.start(demo.t0);
+  demoLabel();
+}
+function demoStop() {
+  if (demo.src) { const s = demo.src; demo.src = null; try { s.stop(); } catch (e) {} }
+  demo.on = false; demoLabel();
+  // dojede na své místo: když je za půlkou, ujede doleva a přijede znovu zprava
+  const P = [car.position, shadow.position];
+  gsap.killTweensOf(P);
+  if (demo.pass) { demo.pass = 0; car.position.z = shadow.position.z = lastCarZ = -12; }   // zpět na záběr z boku
+  const z = car.position.z;
+  if (Math.abs(z) > .05) {
+    if (z > 0) gsap.to(P, { z:12, duration:1.2, ease:'power1.in', onComplete:() => { car.position.z = shadow.position.z = lastCarZ = -12;
+      gsap.to(P, { z:0, duration:2.6, ease:'power3.out' }); } });
+    else gsap.to(P, { z:0, duration:2.2, ease:'power3.out' });
+  }
+  setTimeout(() => { if (!demo.on) updateLamps(); }, 1500);   // brzdová světla vrátíme
+}
+demoBtn.onclick = () => demo.on ? demoStop() : demoStart().catch(() => { demo.on = false; demoLabel(); });
+
+// tlačítko ukážeme jen nahoře na stránce a jen když soubor se zvukem existuje
+let demoReady = false;
+fetch(SOUND_URL, { method:'HEAD' }).then(r => { demoReady = r.ok; demoShow(); }).catch(() => {});
+function demoShow() {
+  const cfg = document.getElementById('config');
+  demoBtn.style.bottom = (cfg.offsetHeight + 34) + 'px';
+  demoBtn.classList.toggle('show', demoReady && (demo.on || scrollY < innerHeight * .3));
+}
+addEventListener('scroll', demoShow, { passive:true });
+addEventListener('resize', demoShow);
+
+// každý snímek: rozbor zvuku -> chování auta
+function demoUpdate() {
+  if (demo.on && demo.env) {
+    const k = Math.floor((demo.ctx.currentTime - demo.t0) * ENV_FPS);
+    const v = demo.env[Math.max(0, Math.min(demo.env.length - 1, k))];
+    demo.level += (v - demo.level) * .2;
+  } else demo.level *= .96;                                  // po konci ukázky auto dobrzdí
+  demo.speed += (demo.level - demo.speed) * .05;
+  const d = demo.speed - demo.prev; demo.prev = demo.speed;
+  demo.accel += (d * 60 - demo.accel) * .1;                  // kladné = zrychluje, záporné = zpomaluje
+  demo.brake += ((demo.accel < -.12 ? 1 : 0) - demo.brake) * .15;
+  // jízda dokola: auto odjede doleva z obrazovky a zprava přijede znovu (jen nahoře na stránce)
+  demo.driving = demo.on && scrollY < innerHeight * .3;
+  if (demo.driving) {
+    gsap.killTweensOf([car.position, shadow.position]);
+    const long = (SHOTS[demo.pass].end - SHOTS[demo.pass].start) / 24;      // dlouhé záběry trochu rychleji
+    let z = car.position.z + (.015 + demo.speed * .2) * Math.max(1, long * .8);
+    // když auto zmizí z obrazu, střih na další záběr: 0 = z boku, 1 = shora (jede dolů), 2 = shora (jede nahoru)
+    if (z > SHOTS[demo.pass].end) { demo.pass = (demo.pass + 1) % SHOTS.length; z = SHOTS[demo.pass].start; lastCarZ = z; }
+    car.position.z = shadow.position.z = z;
+  }
+  // přikrčení zádi při zrychlení, předklon při brzdění, chvění podle síly motoru
+  car.rotation.x = Math.max(-.02, Math.min(.02, -demo.accel * .05));
+  car.position.y = (Math.random() - .5) * .006 * demo.speed;
+  // brzdová světla (jen když nesvítí světla zapnutá v panelu)
+  if ((demo.on || demo.brake > .02) && !(T.lights || T.night)) G.rear?.forEach(m => { m.emissive.setHex(0xff0000); m.emissiveIntensity = demo.brake * 2.2; });
+  const vu = demoBtn.querySelector('.vu b'); if (vu) vu.style.width = (demo.level * 100).toFixed(0) + '%';
+}
+
+// =====================================================================
 // 9) SMYČKA VYKRESLOVÁNÍ
 // =====================================================================
 let wheelSpeed = 0, driveSpeed = 0, gas = false, lastCarZ = 0;
@@ -841,9 +974,26 @@ function placeCamera() {
   camera.position.copy(lookAt).add(offset);
   if (camera.position.y < 0.15) camera.position.y = 0.15;
   camera.lookAt(lookAt);
+  const sh = Math.pow(demo.speed, 3) * .012;                  // otřesy kamery při plném plynu
+  if (sh > .0005) camera.position.add(new THREE.Vector3((Math.random() - .5) * sh, (Math.random() - .5) * sh, 0));
   if (camera.fov !== cam.fov) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
   const W = innerWidth, H = innerHeight, k = W > 700 ? 1 : 0;
   camera.setViewOffset(W, H, cam.sx * k * W, k ? 0 : -0.2 * H, W, H);
+  // ukázka se zvukem: záběry shora (auto projíždí obrazem shora dolů / zdola nahoru)
+  if (demo.driving && demo.pass) {
+    const sh = SHOTS[demo.pass], wide = Math.max(1, .85 / (W / H) * .75);
+    if (sh.top) {                                  // shora
+      camera.up.set(0, 0, -sh.top);
+      camera.position.set(0, 17 * wide, 0); camera.lookAt(0, 0, 0);
+    } else {                                       // zepředu / zezadu, kamera sleduje auto
+      camera.position.set(sh.pos[0] * wide, sh.pos[1], sh.pos[2]);
+      camera.lookAt(0, .55, sh.track ? car.position.z : 0);
+    }
+    const f = sh.fov || 30;
+    if (camera.fov !== f) { camera.fov = f; camera.updateProjectionMatrix(); }
+    camera.setViewOffset(W, H, 0, 0, W, H);
+    camera.up.set(0, 1, 0);
+  }
 }
 function render() { placeCamera(); T.night ? composer.render() : renderer.render(scene, camera); }
 function frame() {
@@ -851,8 +1001,10 @@ function frame() {
   // jízda / plyn = kola se točí, plynule se rozjíždí a dobrzďují
   const targetDrive = gas ? .55 : T.drive ? .28 : 0;
   driveSpeed += (targetDrive - driveSpeed) * (targetDrive > driveSpeed ? .03 : .015);
-  const spin = driveSpeed + wheelSpeed * 0.05;
-  const moved = car.position.z - lastCarZ; lastCarZ = car.position.z;     // příjezd: kola se odvalují podle ujeté dráhy
+  demoUpdate();
+  const spin = driveSpeed + wheelSpeed * 0.05 + (demo.driving ? 0 : demo.speed * .6);
+  let moved = car.position.z - lastCarZ; lastCarZ = car.position.z;
+  if (Math.abs(moved) > 2) moved = 0;                                     // přeskok z jedné strany na druhou     // příjezd: kola se odvalují podle ujeté dráhy
   wheels.forEach(w => w.userData.spinner && w.userData.spinner.rotateOnAxis(w.userData.axis, (spin + moved / (w.userData.r || .35)) * w.userData.roll));
   engineUpdate();
   render();
