@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>911 Turbo S – 3D konfigurátor</title>
+<link rel="icon" type="image/png" href="crest.png">
 <style>
   :root { --ink:#111; --sub:#555; --muted:#8a8a8a; --accent:#d5001c; --bg:#efefef; --panel:rgba(255,255,255,.78); --line:rgba(0,0,0,.08); }
   body.dark { --ink:#f1f1f1; --sub:#b5b5b5; --muted:#8a8a8a; --panel:rgba(28,29,32,.78); --line:rgba(255,255,255,.1); }
@@ -31,7 +32,11 @@
   /* lišta nahoře */
   header { position:fixed; top:0; left:0; right:0; z-index:5; display:flex; justify-content:space-between; align-items:center;
     padding:22px 7vw; font-size:12px; letter-spacing:.25em; text-transform:uppercase; pointer-events:none; }
-  header b { font-weight:600; letter-spacing:.35em; }
+  header b { font-weight:600; letter-spacing:.35em; display:flex; align-items:center; gap:.6em; }
+  header .wm { height:11px; width:auto; display:block; transition:filter .8s; }
+  body.dark header .wm { filter:invert(1); }
+  header > span { max-width:calc(50vw - 7vw - 50px); text-align:right; line-height:1.6; }
+  header .crest { position:absolute; left:50%; top:14px; transform:translateX(-50%); height:40px; width:auto; }
   #progress { position:fixed; left:0; top:0; height:2px; width:0; background:var(--accent); z-index:6; }
 
   /* konfigurátor dole */
@@ -133,7 +138,7 @@
 <body>
 <div id="loader"><div>Načítám 911</div><div class="bar"><div></div></div><div id="pct">0 %</div></div>
 <div id="progress"></div>
-<header><b>Porsche · 911</b><span>Táhni myší – otáčej autem · dvojklik = zpět</span></header>
+<header><b><img class="wm" src="wordmark.png" alt="Porsche"> · 911</b><img class="crest" src="crest.png" alt=""><span>Táhni myší – otáčej autem · dvojklik = zpět</span></header>
 <div id="bigword">911</div>
 <canvas id="scene"></canvas>
 <div id="spots"></div>
