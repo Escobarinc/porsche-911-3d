@@ -835,7 +835,7 @@ function engineUpdate() {
 // Auto si "vyposlouchá" ze zvuku dvě věci: hlasitost a výšku tónu (čím výš, tím vyšší otáčky).
 // Z toho počítá, jak rychle jede: kola, chvění, přikrčení při zrychlení, brzdová světla, otřesy kamery.
 const SOUND_URL = 'engine.mp3';
-const demo = { pass:0, driving:false, on:false, ctx:null, src:null, buf:null, env:null, t0:0,
+const demo = { flashed:false, flashT0:0, pass:0, driving:false, on:false, ctx:null, src:null, buf:null, env:null, t0:0,
   level:0, speed:0, prev:0, accel:0, brake:0 };
 const ENV_FPS = 30;
 // Sestřih záběrů ukázky. Auto jede vždy dopředu (po ose Z) od "start" do "end", pak střih na další záběr.
@@ -844,7 +844,7 @@ const ENV_FPS = 30;
 //  up    – shora, jede zdola nahoru
 const SHOTS = [
   { n:'side',  start:-12, end:12 },
-  { n:'front', start:-48, end:13.5, pos:[2.1, .75, 15], fov:30, track:true },
+  { n:'front', start:-55, end:11.6, pos:[0, .85, 15], look:[0, .62, 0], fov:30 },   // rovně na diváka, střih těsně před nárazem
   { n:'down',  start:-12, end:12, top:-1 },
   { n:'rear',  start:-11, end:48, pos:[-.6, 1.25, -16.5], fov:28, track:true },
   { n:'up',    start:-12, end:12, top:1 },
@@ -936,9 +936,11 @@ function demoUpdate() {
   if (demo.driving) {
     gsap.killTweensOf([car.position, shadow.position]);
     const long = (SHOTS[demo.pass].end - SHOTS[demo.pass].start) / 24;      // dlouhé záběry trochu rychleji
-    let z = car.position.z + (.015 + demo.speed * .2) * Math.max(1, long * .8);
+    let z = car.position.z + (.08 + Math.pow(demo.speed, 1.4) * .5) * Math.max(1, long * .8);
     // když auto zmizí z obrazu, střih na další záběr: 0 = z boku, 1 = shora (jede dolů), 2 = shora (jede nahoru)
-    if (z > SHOTS[demo.pass].end) { demo.pass = (demo.pass + 1) % SHOTS.length; z = SHOTS[demo.pass].start; lastCarZ = z; }
+    if (z > SHOTS[demo.pass].end) { demo.pass = (demo.pass + 1) % SHOTS.length; z = SHOTS[demo.pass].start; lastCarZ = z; demo.flashed = false; }
+    // zepředu: v půlce cesty na diváka 3× blikne dálkovými světly
+    if (SHOTS[demo.pass].n === 'front' && !demo.flashed && z > -28) { demo.flashed = true; demo.flashT0 = performance.now(); }
     car.position.z = shadow.position.z = z;
   }
   // přikrčení zádi při zrychlení, předklon při brzdění, chvění podle síly motoru
@@ -946,6 +948,12 @@ function demoUpdate() {
   car.position.y = (Math.random() - .5) * .006 * demo.speed;
   // brzdová světla (jen když nesvítí světla zapnutá v panelu)
   if ((demo.on || demo.brake > .02) && !(T.lights || T.night)) G.rear?.forEach(m => { m.emissive.setHex(0xff0000); m.emissiveIntensity = demo.brake * 2.2; });
+  if (demo.flashT0) {
+    const t = performance.now() - demo.flashT0, on = t < 780 && t % 260 < 140;
+    G.front?.forEach(m => { gsap.killTweensOf(m); m.emissive.setHex(0xeaf4ff); m.emissiveIntensity = on ? 9 : 0; });
+    mats('light_glass').forEach(m => { gsap.killTweensOf(m); m.opacity = on ? .04 : m.userData.orig.opacity; });
+    if (t >= 780) { demo.flashT0 = 0; updateLamps(); }
+  }
   const vu = demoBtn.querySelector('.vu b'); if (vu) vu.style.width = (demo.level * 100).toFixed(0) + '%';
 }
 
@@ -987,7 +995,7 @@ function placeCamera() {
       camera.position.set(0, 17 * wide, 0); camera.lookAt(0, 0, 0);
     } else {                                       // zepředu / zezadu, kamera sleduje auto
       camera.position.set(sh.pos[0] * wide, sh.pos[1], sh.pos[2]);
-      camera.lookAt(0, .55, sh.track ? car.position.z : 0);
+      if (sh.look) camera.lookAt(...sh.look); else camera.lookAt(0, .55, sh.track ? car.position.z : 0);
     }
     const f = sh.fov || 30;
     if (camera.fov !== f) { camera.fov = f; camera.updateProjectionMatrix(); }
