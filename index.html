@@ -283,12 +283,20 @@ new GLTFLoader().load('porsche.glb', (gltf) => {
   setupScroll();
   const ld = document.getElementById('loader');
   ld.style.opacity = 0; setTimeout(() => ld.remove(), 800);
+  driveIn();
 }, (e) => {
   // GitHub posílá model zabalený, proto počítáme se skutečnou velikostí souboru
   const p = Math.min(99, Math.round(e.loaded / Math.max(e.total || 0, MODEL_BYTES) * 100));
   document.querySelector('#loader .bar div').style.width = p + '%';
   document.getElementById('pct').textContent = p + ' %';
 });
+
+// Příjezd: po načtení auto přijede zprava a zastaví na svém místě (stín jede s ním)
+function driveIn() {
+  if (scrollY > innerHeight * .5) return;           // kdo je už níž na stránce, tomu nic nepřijíždí
+  car.position.z = lastCarZ = -12; shadow.position.z = -12;
+  gsap.to([car.position, shadow.position], { z:0, duration:3.2, delay:.25, ease:'power3.out' });
+}
 
 // Najde materiály podle jména (přesně, nebo podle části jména)
 function mats(...keys) {
@@ -299,6 +307,7 @@ function mats(...keys) {
 
 // Skupiny dílů, které konfigurátor mění
 const G = {};
+const DEFAULT_PAINT = '#1b4f9c', DEFAULT_CALIPER = '#c3001a';
 function setupGroups() {
   G.paint    = mats('PorschePorsche_911TurboS992_2021RegionA1');
   G.caliper  = mats('caliper_color');
@@ -307,10 +316,18 @@ function setupGroups() {
   G.glass    = mats('glass');
   G.front    = mats('Light_T', /LightFront_a_GlassInnerPattern/);
   G.rear     = mats('Rlight_map', /LightRear_a_PatternANoAlpha/, 'Porschehood_light', 'red_glass');
-  G.caliper.forEach(m => { m.emissive.set(0xff1a1a); m.emissiveIntensity = 0; });
+  G.caliper.forEach(m => { m.emissiveIntensity = 0; });
+  // výchozí vzhled auta: modrý lak (Modrá Carrera) a červené třmeny – "Původní" pak vrací tohle
+  G.paint.forEach(m => { m.color.set(DEFAULT_PAINT); m.userData.orig.color.copy(m.color); });
+  G.caliper.forEach(m => { m.color.set(DEFAULT_CALIPER); m.userData.orig.color.copy(m.color); });
 }
 
 // Plynulá změna barvy / vlastností materiálu
+// Třmeny: mění barvu i jejich záři (ve 3. části stránky svítí), aby záře nepřebila barvu
+function setCaliper(hex) {
+  const c = new THREE.Color(hex);
+  G.caliper.forEach(m => { gsap.to(m.color, { r:c.r, g:c.g, b:c.b, duration:.8 }); gsap.to(m.emissive, { r:c.r, g:c.g, b:c.b, duration:.8 }); });
+}
 function tweenColor(list, hex) {
   const c = new THREE.Color(hex);
   list.forEach(m => gsap.to(m.color, { r:c.r, g:c.g, b:c.b, duration:.8 }));
@@ -327,14 +344,14 @@ function restore(list) {
 const TABS = {
   'Lak': [
     { n:'Stříbrná', c:'#9ea3a8' }, { n:'Červená', c:'#b3000f' }, { n:'Černá', c:'#0d0d0f' }, { n:'Bílá', c:'#e9e9e6' },
-    { n:'Modrá', c:'#1d3557' }, { n:'Zelená', c:'#3c5a3f' }, { n:'Žlutá', c:'#e0b100' }, { n:'Původní', c:'#5d6a70', orig:true },
+    { n:'Modrá', c:'#1d3557' }, { n:'Zelená', c:'#3c5a3f' }, { n:'Žlutá', c:'#e0b100' }, { n:'Šedá', c:'#5d6a70' },
     // barvy z karet variant 911 Carrera
-    { n:'Modrá Carrera', c:'#1b4f9c' }, { n:'Bílá Carrera T', c:'#ececea' }, { n:'Stříbrná Carrera S', c:'#c3c6c9' },
+    { n:'Modrá Carrera', c:'#1b4f9c', orig:true }, { n:'Bílá Carrera T', c:'#ececea' }, { n:'Stříbrná Carrera S', c:'#c3c6c9' },
     { n:'Mátová Carrera 4S', c:'#a7b8b1' }, { n:'Grafitová GTS', c:'#4a4c50' }, { n:'Karmínová 4 GTS', c:'#b3122b' },
   ].map(s => ({ ...s, go: () => s.orig ? restore(G.paint) : tweenColor(G.paint, s.c) })),
   'Třmeny': [
-    { n:'Žlutá', c:'#dba000', orig:true }, { n:'Červená', c:'#c3001a' }, { n:'Černá', c:'#141414' }, { n:'Stříbrná', c:'#b8b8b8' }, { n:'Zelená', c:'#4caf50' },
-  ].map(s => ({ ...s, go: () => s.orig ? restore(G.caliper) : tweenColor(G.caliper, s.c) })),
+    { n:'Červená', c:'#c3001a', orig:true }, { n:'Žlutá', c:'#dba000' }, { n:'Černá', c:'#141414' }, { n:'Stříbrná', c:'#b8b8b8' }, { n:'Zelená', c:'#2e8b3e' }, { n:'Modrá', c:'#1b4f9c' },
+  ].map(s => ({ ...s, go: () => setCaliper(s.c) })),
   'Kola': [
     { n:'Černá', c:'#0a0a0a', orig:true }, { n:'Stříbrná', c:'#c9c9c9', met:.95, rou:.22 }, { n:'Tmavě šedá', c:'#4a4d50', met:.85, rou:.3 },
     { n:'Zlatá', c:'#c9a45c', met:.95, rou:.28 }, { n:'Bílá', c:'#eeeeee', met:.2, rou:.35 },
@@ -457,9 +474,29 @@ function setupWheels() {
     // otáčivá část kola; třmeny z ní přesuneme o úroveň výš, aby se netočily
     const spinner = w.children[0];
     [...spinner.children].filter(c => /^Calliper/.test(c.name)).forEach(c => w.attach(c));
-    const q = spinner.getWorldQuaternion(new THREE.Quaternion()).invert();
-    w.userData.spinner = spinner;
-    w.userData.axis = new THREE.Vector3(1, 0, 0).applyQuaternion(q).normalize();   // osa nápravy v souřadnicích kola
+    // Skutečný střed a osu kola spočítáme z jeho tvaru (kolo je placka: nejtenčí rozměr = osa).
+    // Dřív se točilo kolem počátku modelu a ten není přesně ve středu – kolo se pak kývalo "do osmičky".
+    spinner.updateWorldMatrix(true, true);
+    const inv = spinner.matrixWorld.clone().invert(), box = new THREE.Box3(), tmp = new THREE.Box3();
+    spinner.traverse(o => { if (!o.isMesh) return;
+      o.geometry.computeBoundingBox();
+      tmp.copy(o.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+      box.union(tmp); });
+    const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+    const k = size.x <= size.y && size.x <= size.z ? 'x' : size.y <= size.z ? 'y' : 'z';
+    const localAxis = new THREE.Vector3(k === 'x' ? 1 : 0, k === 'y' ? 1 : 0, k === 'z' ? 1 : 0);
+    // vložíme "náboj" přesně do středu kola a kolo pověsíme na něj
+    const hub = new THREE.Group();
+    w.add(hub);
+    hub.position.copy(w.worldToLocal(spinner.localToWorld(center.clone())));
+    hub.attach(spinner);
+    w.userData.spinner = hub;
+    w.userData.axis = localAxis.applyQuaternion(spinner.quaternion).normalize();   // osa v souřadnicích náboje
+    // směr, kterým se kolo točí "dopředu" (auto jede na +Z), a poloměr kola ve světě
+    const worldAxis = w.userData.axis.clone().applyQuaternion(hub.getWorldQuaternion(new THREE.Quaternion()));
+    w.userData.roll = Math.sign(worldAxis.x) || 1;
+    const sc = spinner.getWorldScale(new THREE.Vector3()).x;
+    w.userData.r = Math.max(...['x', 'y', 'z'].filter(a => a !== k).map(a => size[a])) / 2 * Math.abs(sc);
     const wp = w.getWorldPosition(new THREE.Vector3());
     const target = wp.clone().add(new THREE.Vector3(Math.sign(wp.x) * 0.9, 0.15, 0));
     w.userData.home = w.position.clone();
@@ -561,7 +598,7 @@ function setupScroll() {
   }
   gsap.to('#bigword', { opacity:0, scale:.8, scrollTrigger:{ trigger:'main', start:'top top', end:'15% top', scrub:true } });
   ScrollTrigger.create({ trigger:'main section:nth-child(4)', start:'top 60%', end:'bottom 40%',
-    onToggle:(st) => G.caliper.forEach(m => gsap.to(m, { emissiveIntensity: st.isActive ? 1.6 : 0, duration:.6 })) });
+    onToggle:(st) => G.caliper.forEach(m => { m.emissive.copy(m.color); gsap.to(m, { emissiveIntensity: st.isActive ? .55 : 0, duration:.6 }); }) });
   document.querySelectorAll('.reveal').forEach(el => {
     gsap.to(el, { opacity:1, y:0, duration:1, ease:'power3.out', scrollTrigger:{ trigger:el.parentElement, start:'top 55%', end:'bottom 45%', toggleActions:'play reverse play reverse' } });
   });
@@ -645,7 +682,7 @@ buildCards();
 // Nastaví lak, kola a třmeny podle varianty (instant = bez animace, pro fotky)
 function applyVariant(v, instant) {
   const set = (list, hex) => instant ? list.forEach(m => m.color.set(hex)) : tweenColor(list, hex);
-  set(G.paint, v.paint); set(G.caliper, v.caliper); set(G.rim, v.rim);
+  set(G.paint, v.paint); instant ? set(G.caliper, v.caliper) : setCaliper(v.caliper); set(G.rim, v.rim);
   G.rim.forEach(m => { m.metalness = .85; m.roughness = .3; });
 }
 // "Konfigurovat": přenese barvy do 3D konfigurátoru a odjede k němu
@@ -667,6 +704,7 @@ function renderThumbs() {
   const cam = new THREE.PerspectiveCamera(16.5, W / H, .1, 100);
   cam.position.set(-7.2, 1.05, 0); cam.lookAt(0, .62, 0);      // z boku
   const bg = scene.background; scene.background = null;
+  const keepZ = car.position.z, keepSZ = shadow.position.z; car.position.z = shadow.position.z = 0;   // auto může zrovna přijíždět
   const imgs = document.querySelectorAll('#cards .car');
   VARIANTS.forEach((v, i) => {
     applyVariant(v, true);
@@ -675,7 +713,7 @@ function renderThumbs() {
   });
   // vrátíme auto i renderer do původního stavu
   [...G.paint, ...G.caliper, ...G.rim].forEach(m => { const o = m.userData.orig; m.color.copy(o.color); m.metalness = o.metalness; m.roughness = o.roughness; });
-  scene.background = bg;
+  scene.background = bg; car.position.z = keepZ; shadow.position.z = keepSZ;
   renderer.setPixelRatio(keepPR); renderer.setSize(keepSize.x, keepSize.y, false);
 }
 
@@ -781,7 +819,7 @@ function engineUpdate() {
 // =====================================================================
 // 9) SMYČKA VYKRESLOVÁNÍ
 // =====================================================================
-let wheelSpeed = 0, driveSpeed = 0, gas = false;
+let wheelSpeed = 0, driveSpeed = 0, gas = false, lastCarZ = 0;
 const lookAt = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0), offset = new THREE.Vector3(), axis = new THREE.Vector3();
 function placeCamera() {
@@ -814,7 +852,8 @@ function frame() {
   const targetDrive = gas ? .55 : T.drive ? .28 : 0;
   driveSpeed += (targetDrive - driveSpeed) * (targetDrive > driveSpeed ? .03 : .015);
   const spin = driveSpeed + wheelSpeed * 0.05;
-  wheels.forEach(w => w.userData.spinner && w.userData.spinner.rotateOnAxis(w.userData.axis, spin));
+  const moved = car.position.z - lastCarZ; lastCarZ = car.position.z;     // příjezd: kola se odvalují podle ujeté dráhy
+  wheels.forEach(w => w.userData.spinner && w.userData.spinner.rotateOnAxis(w.userData.axis, (spin + moved / (w.userData.r || .35)) * w.userData.roll));
   engineUpdate();
   render();
   updateSpots();
